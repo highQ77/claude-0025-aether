@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海嘯資訊｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .now { display: grid; gap: 2px; padding: 12px 14px; border: 1px solid var(--line); border-radius: var(--radius); }
+  .now strong { font-size: 20px; font-weight: 600; }
+  .now span { color: var(--muted); font-size: 14px; }
+  .now[data-state="info"], .now[data-state="watch"], .now[data-state="warning"] { border: 2px solid var(--accent); }
+  .now[data-state="watch"], .now[data-state="warning"] { background: #e5484d; }
+  .now[data-state="watch"] *, .now[data-state="warning"] * { color: #fff; }
+  .safety { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+  .light { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; white-space: nowrap; }
+  .light::before { content: ""; flex: none; width: 11px; height: 11px; border-radius: 50%; background: var(--c); }
+  .items button { grid-template-columns: 1fr auto; }
+  .items strong { font-weight: 600; }
+  .detail { grid-area: detail; max-height: 40dvh; padding: 16px 24px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+  .detail h2 { font-size: 20px; line-height: 1.3; }
+  .detail h3 { margin: 14px 0 4px; font-size: 14px; }
+  .detail p { max-width: 80ch; margin: 6px 0 0; }
+  .detail .meta { margin-top: 2px; color: var(--muted); font-size: 14px; }
+  .detail table { font-size: 14px; }
+  .detail th { position: static; background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .detail :is(th, td) { padding: 5px 16px 5px 0; }
+  .detail ul { margin: 0; padding: 0; list-style: none; font-size: 14px; }
+  .detail li { display: flex; flex-wrap: wrap; gap: 0 14px; padding: 3px 0; }
+  @media (max-width: 760px) {
+    body { grid: "head" auto "panel" auto "stage" 46dvh "detail" auto / minmax(0, 1fr); }
+    .panel { padding-bottom: 12px; }
+    .list { max-height: 34dvh; }
+    .detail { max-height: none; padding: 16px; background: var(--panel); }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake" aria-current="true">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>海嘯資訊</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="海嘯報告內容" hidden></section>
+
+  <aside class="panel" aria-label="海嘯資訊">
+    <div class="tabs" role="navigation" aria-label="地震與海嘯"><a href="/quake">地震報告</a><a href="/tsunami" aria-current="page">海嘯資訊</a></div>
+    <div class="now" id="now" aria-live="polite"><strong>載入中</strong></div>
+    <p class="safety">這裡每 5 分鐘更新，不能代替即時警報。在海邊感到強烈搖晃，或看到海水異常退去，請立刻往高處避難。</p>
+    <div class="list" id="list"></div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { cssColor, el } from '/js/sources/stations.js';
+  import { shortTime } from '/js/common.js';
+  import { LIGHTS, STATES, activeEvent, fetchTsunamis, stateOf } from '/js/sources/tsunamis.js';
+  import { createBaseMap, reducedMotion, viewPadding } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { enter, intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 5 * 60 * 1000;
+  const TAIWAN = [23.7, 121];
+  const PACIFIC = [[-52, 112], [62, 292]];
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let events = [];
+  let current;
+
+  const year = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', year: 'numeric', month: 'numeric', day: 'numeric' });
+  // 警報與警訊在事件結束後仍看得出曾經發布
+  const kindOf = (e) => (e.peak ? `曾發布${e.peak.type}` : '僅發布消息');
+  const labelOf = (e) => (stateOf(e) === 'ended' ? kindOf(e) : STATES[stateOf(e)].name);
+  const colorOf = (e) => {
+    const state = stateOf(e);
+    if (state === 'info') return LIGHTS['黃色'];
+    if (state !== 'ended' || e.peak?.type === '海嘯警報') return LIGHTS['紅色'];
+    return e.peak ? LIGHTS['橙色'] : '#9fb2c0';
+  };
+  function distance([lat1, lon1], [lat2, lon2]) { // 公里
+    const rad = Math.PI / 180;
+    const a = Math.sin(((lat2 - lat1) * rad) / 2) ** 2
+      + Math.cos(lat1 * rad) * Math.cos(lat2 * rad) * Math.sin(((lon2 - lon1) * rad) / 2) ** 2;
+    return 12742 * Math.asin(Math.sqrt(a));
+  }
+  function light(text, color) {
+    const tag = el('span', text, 'light');
+    tag.style.setProperty('--c', color);
+    return tag;
+  }
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '海嘯', { pacific: true });
+  map.attributionControl.addAttribution('海岸線：Natural Earth');
+  const layer = L.layerGroup().addTo(map);
+  const fitPacific = (animate) => map.flyToBounds(PACIFIC, { ...viewPadding(map, 20, 60, 20, 30), duration: 0.9, animate: animate && !reducedMotion.matches });
+
+  function tip(e) {
+    const box = el('div', '');
+    box.append(el('strong', `規模 ${e.latest.magnitude}，${e.latest.place}`), el('div', year.format(e.latest.origin)), el('div', labelOf(e)));
+    return box;
+  }
+
+  function draw() {
+    layer.clearLayers();
+    L.circleMarker(TAIWAN, { radius: 5, color: cssColor('--pick'), weight: 2, fillOpacity: 0, interactive: false })
+      .bindTooltip('臺灣', { permanent: true, direction: 'left', offset: [-6, 0] }).addTo(layer);
+    // 選取的事件最後畫，不會被其他圓點蓋住
+    for (const e of events.toSorted((a, b) => (a === current) - (b === current) || b.latest.magnitude - a.latest.magnitude)) {
+      const active = e === current;
+      if (active) {
+        L.polyline([e.latest.latLng, TAIWAN], { color: cssColor('--pick'), weight: 1.5, dashArray: '5 6', interactive: false }).addTo(layer);
+      }
+      L.circleMarker(e.latest.latLng, {
+        radius: Math.max(5, 5 + (e.latest.magnitude - 6.8) * 7),
+        color: cssColor(active ? '--pick' : '--deep'), weight: active ? 4 : 1,
+        fillColor: colorOf(e), fillOpacity: active ? 1 : 0.8,
+      }).bindTooltip(() => tip(e), { direction: 'top' }).on('click', () => select(e)).addTo(layer);
+    }
+    views.update();
+  }
+
+  const views = createViews({
+    source: '海岸線：Natural Earth｜海嘯：中央氣象署',
+    setStatus,
+    reset2D: () => fitPacific(true),
+    options: { wide: 'pacific', elevation: 52, onPick: (id) => select(events.find((e) => e.id === id)) },
+    content: () => ({
+      note: '柱高代表地震規模，從 6 起算。',
+      selected: current?.id,
+      barWidth: 0.9,
+      fit: [[-45, 112], [-45, 285], [58, 112], [58, 285]],
+      bars: events.map((e) => ({
+        id: e.id, latLng: e.latest.latLng, height: Math.max(0.3, (e.latest.magnitude - 6) * 4), color: colorOf(e), tip: () => tip(e),
+      })),
+    }),
+  });
+
+  // ---- 內容 ----
+  function showNow() {
+    const e = activeEvent(events);
+    const state = e ? stateOf(e) : 'none';
+    $('now').dataset.state = state;
+    const [title, text] = {
+      none: ['目前沒有海嘯警報', '也沒有監視中的海嘯消息'],
+      info: ['有海嘯消息，監視中', '國外發生可能引發海嘯的地震，臺灣目前沒有警報'],
+      watch: ['海嘯警訊生效中', '海嘯可能影響臺灣，請遠離海邊並留意最新消息'],
+      warning: ['海嘯警報生效中', '沿海地區請立刻往高處避難，並依照政府指示行動'],
+    }[state];
+    $('now').replaceChildren(el('strong', title), el('span', text));
+    if (e) $('now').append(el('span', `${e.latest.place}，規模 ${e.latest.magnitude}，${shortTime(e.latest.issued)} 發布`));
+  }
+
+  function tableOf(heads, rows) {
+    const table = el('table', '');
+    const head = el('tr', '');
+    head.append(...heads.map((text) => el('th', text)));
+    table.append(head, ...rows.map((cells) => {
+      const row = el('tr', '');
+      row.append(...cells.map((cell) => {
+        const td = el('td', '');
+        td.append(cell);
+        return td;
+      }));
+      return row;
+    }));
+    return table;
+  }
+
+  function showDetail() {
+    const e = current;
+    const { latest } = e;
+    const nodes = [
+      el('h2', `${latest.place}，規模 ${latest.magnitude}`),
+      el('p', `${year.format(latest.origin)} ${shortTime(latest.origin).split(' ').at(-1)} 發生，深度 ${latest.depth} 公里，距臺灣約 ${(Math.round(distance(latest.latLng, TAIWAN) / 100) * 100).toLocaleString()} 公里`, 'meta'),
+      el('p', latest.text),
+    ];
+    if (e.areas.length) {
+      nodes.push(el('h3', '臺灣沿海預估'), tableOf(['地區', '預估波高', '預計抵達'], e.areas.map((a) => {
+        const name = light(a.name, LIGHTS[a.light] ?? '#9fb2c0');
+        name.title = a.coast;
+        return [name, a.height, shortTime(a.time)];
+      })));
+    }
+    if (e.stations.length) {
+      nodes.push(el('h3', '臺灣實際觀測'), tableOf(['測站', '波高', '時間'], e.stations.map((s) => [s.name, s.height, shortTime(s.time)])));
+    }
+    const list = el('ul', '');
+    list.append(...e.reports.map((r) => {
+      const item = el('li', '');
+      item.append(el('span', `${r.number}　${shortTime(r.issued)}`), light(r.type, LIGHTS[r.light] ?? '#9fb2c0'));
+      if (r.web) {
+        const link = el('a', '氣象署原文');
+        link.href = r.web;
+        link.target = '_blank';
+        link.rel = 'noopener';
+        item.append(link);
+      }
+      return item;
+    }));
+    nodes.push(el('h3', '發布紀錄'), list);
+    $('detail').hidden = false;
+    $('detail').replaceChildren(...nodes);
+  }
+
+  function markSelected() {
+    for (const button of $('list').querySelectorAll('button')) button.setAttribute('aria-pressed', button.dataset.id === current?.id);
+  }
+
+  function fillList() {
+    const groups = [['目前', events.filter((e) => stateOf(e) !== 'ended')], ['過去的事件', events.filter((e) => stateOf(e) === 'ended')]];
+    $('list').replaceChildren(...groups.filter(([, list]) => list.length).flatMap(([title, list]) => {
+      const items = el('ul', '', 'items');
+      items.append(...list.map((e) => {
+        const button = el('button', '');
+        button.dataset.id = e.id;
+        button.append(el('span', e.latest.place), light(labelOf(e), colorOf(e)), el('small', `${year.format(e.latest.origin)}，規模 ${e.latest.magnitude}`));
+        button.addEventListener('click', () => select(e, true));
+        const item = el('li', '');
+        item.append(button);
+        return item;
+      }));
+      return [el('h2', title, 'group'), items];
+    }));
+    markSelected();
+  }
+
+  function select(e, scroll = false) {
+    current = e;
+    showDetail();
+    $('detail').scrollTop = 0;
+    enter($('detail'));
+    markSelected();
+    draw();
+    if (!scroll) return;
+    views.focus(e.id, e.latest.place);
+    // 手機版的地圖在清單下方，選取後捲過去
+    document.querySelector('.stage').scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+  }
+
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      const next = await fetchTsunamis();
+      if (!next.length) throw new Error('回傳的資料是空的');
+      events = next;
+      current = activeEvent(events) && !current ? activeEvent(events) : events.find((e) => e.id === current?.id) ?? events[0];
+      const firstLoad = $('detail').hidden;
+      showNow();
+      fillList();
+      showDetail();
+      if (firstLoad) {
+        map.invalidateSize({ pan: false }); // 詳情出現後地圖變矮，需要重新置中
+        fitPacific(false);
+      }
+      draw();
+      intro();
+      setStatus(`更新於 ${shortTime(Date.now())}`);
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+      // 無法確認時不能留著「沒有警報」
+      $('now').dataset.state = 'unknown';
+      $('now').replaceChildren(el('strong', '無法確認目前狀態'), el('span', '請按「更新」再試，或查看氣象署網站'));
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  document.addEventListener('themechange', draw);
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('refresh').addEventListener('click', load);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

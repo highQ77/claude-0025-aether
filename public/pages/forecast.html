@@ -1,0 +1,325 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>鄉鎮天氣預報｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<link rel="stylesheet" href="/css/page.css">
+<style>
+  header { column-gap: 18px; }
+  nav { gap: 0 11px; }
+  .now { grid-column: span 4; gap: 14px; }
+  .hourly { grid-column: span 8; }
+  .week { grid-column: 1 / -1; }
+  .first { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
+  .first .icon { width: 72px; height: 72px; }
+  .care { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
+  .care h3 { margin: 0 0 4px; font-size: 14px; }
+  .care ul { margin: 0; padding: 0; list-style: none; }
+  .care li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 10px; padding: 3px 0; font-size: 14px; }
+  .care .light { display: inline-flex; align-items: center; gap: 6px; }
+  .care .light::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  .hourly h3 { margin: 6px 0 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+  #temp-chart { height: 210px; }
+  #rain-chart { height: 130px; }
+  .days { margin: 0; padding: 0; list-style: none; }
+  .days li { display: grid; grid-template-columns: 92px 150px 150px minmax(160px, 1fr) 96px 110px; align-items: center; gap: 0 16px; padding: 6px 0; border-top: 1px solid var(--line); }
+  .days li:first-child { border: 0; }
+  .days .part { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; }
+  .days .icon { flex: none; width: 36px; height: 36px; }
+  .span { display: grid; grid-template-columns: 36px 1fr 36px; align-items: center; gap: 8px; font-variant-numeric: tabular-nums; }
+  .span b { font-weight: 400; text-align: right; }
+  .span b:last-child { text-align: left; }
+  .track { position: relative; height: 8px; border-radius: 4px; background: var(--raised); }
+  .track i { position: absolute; inset-block: 0; min-width: 8px; border-radius: 4px; background: var(--falling); }
+  .days .plain { font-size: 14px; }
+  .days .plain small { display: block; }
+  @media (max-width: 1000px) { .now, .hourly { grid-column: 1 / -1; } }
+  @media (max-width: 760px) {
+    .days li { grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 12px 0; }
+    .days .date, .days .span { grid-column: 1 / -1; }
+  }
+</style>
+</head>
+<body>
+  <header class="glass">
+    <div class="title">
+      <a class="brand" href="/">微光氣象</a>
+      <h1>鄉鎮天氣預報</h1>
+    </div>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast" aria-current="page">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <div class="tabs" role="navigation" aria-label="預報範圍"><a href="/forecast" aria-current="page">鄉鎮</a><a href="/outlook">全台</a></div>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <label>縣市 <select id="county"></select></label>
+      <label>鄉鎮 <select id="town"></select></label>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card glass now">
+      <div class="head"><h2 id="place"></h2><small id="time"></small></div>
+      <div class="first" id="first"></div>
+      <dl id="facts"></dl>
+      <div class="care" id="care"></div>
+    </section>
+    <section class="card glass hourly">
+      <div class="head">
+        <h2>未來 3 天</h2>
+        <div class="keys">
+          <span><i style="--c:var(--falling)"></i>氣溫</span>
+          <span><i class="dash" style="--c:var(--ink)"></i>體感溫度</span>
+          <span><i class="block" style="--c:var(--rising)"></i>降雨機率</span>
+        </div>
+      </div>
+      <h3>溫度 °C</h3>
+      <div class="chart" id="temp-chart"></div>
+      <h3>3 小時降雨機率 %</h3>
+      <div class="chart" id="rain-chart"></div>
+      <details class="tables"><summary>以表格查看</summary><div><table id="table"></table></div></details>
+    </section>
+    <section class="card glass week">
+      <div class="head"><h2>未來 1 週</h2><small>晚上的預報到隔天早上 6 時</small></div>
+      <ul class="days" id="days"></ul>
+    </section>
+  </main>
+
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { DAY, clock, dateOf, dayStart, normalize, shortDate, shortTime } from '/js/common.js';
+  import { closest, drawChart, fillTable, onResize } from '/js/ui/chart.js';
+  import { INDEXES, LEVELS, fetchHealth } from '/js/sources/health.js';
+  import { COUNTIES, dayName, fetchHourly, fetchSky, fetchWeekly, weatherIcon } from '/js/sources/weather.js';
+
+  const REFRESH_MS = 30 * 60 * 1000;
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  const weekday = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', weekday: 'short' });
+  const saved = localStorage.getItem('county'); // 與總覽頁共用
+  let county = COUNTIES.includes(saved) ? saved : '臺北市';
+  let town = localStorage.getItem('town');
+  let data = {}; // { hourly, weekly, sky, care }
+
+  const degrees = (value) => (value === null ? '–' : `${value}°`);
+  const percent = (value) => (value === null ? '–' : `${value}%`);
+  const isNight = (time) => { const hour = Number(clock(time).slice(0, 2)); return hour >= 18 || hour < 6; };
+
+  function showNow() {
+    $('place').textContent = `${county}${town}`;
+    const facts = [];
+    const hours = data.hourly?.get(town)?.hours;
+    if (hours) {
+      const h = hours.findLast((item) => item.time <= Date.now()) ?? hours[0];
+      $('time').textContent = `${shortTime(h.time)} 的預報`;
+      const temp = el('div', h.temp ?? '–', 'big');
+      temp.append(el('small', '°C'));
+      const text = el('div', h.text);
+      text.append(el('br', ''), el('small', h.comfort));
+      $('first').replaceChildren(weatherIcon(h.text, isNight(h.time)), temp, text);
+      facts.push(['體感溫度', degrees(h.feel)], ['降雨機率', percent(h.rain)], ['相對濕度', percent(h.humidity)], ['風', h.wind]);
+    }
+    if (data.sky) {
+      const { sunrise, sunset, moonrise, moonset } = data.sky;
+      facts.push(['日出／日沒', `${sunrise}／${sunset}`], ['月出／月沒', `${moonrise || '無'}／${moonset || '無'}`]);
+    }
+    $('facts').replaceChildren(...facts.map(([term, value]) => {
+      const box = el('div', '');
+      box.append(el('dt', term), el('dd', value));
+      return box;
+    }));
+  }
+
+  // 這個鄉鎮未來幾天有警示的健康提醒
+  function showCare() {
+    if (!data.care) return;
+    const items = data.care.flatMap(({ key, periods, towns }) => {
+      const place = towns.find((item) => normalize(item.name) === town);
+      return periods.flatMap(({ id, label }) => {
+        const now = place?.byPeriod.get(id);
+        if (!now?.rank) return [];
+        const item = el('li', '');
+        const tag = el('span', `${INDEXES[key].name}${now.warning}`, 'light');
+        tag.style.setProperty('--c', LEVELS[now.rank].bg);
+        item.append(tag, el('span', label), el('small', now.text));
+        return [[id, item]];
+      });
+    }).sort(([a], [b]) => a.localeCompare(b)).map(([, item]) => item);
+    const list = el('ul', '');
+    list.append(...items.slice(0, 6));
+    $('care').replaceChildren(el('h3', '健康提醒'), items.length ? list : el('small', '未來幾天沒有冷傷害、溫差或熱傷害警示。'));
+  }
+
+  function drawHourly() {
+    const place = data.hourly?.get(town);
+    if (!place) return;
+    const { hours, rains } = place;
+    const start = hours[0].time;
+    const end = Math.max(rains.at(-1).end, hours.at(-1).time);
+    const ticks = [];
+    for (let day = dayStart(dateOf(start)); day <= end; day += DAY) {
+      if (day >= start) ticks.push([day, `${shortDate(dateOf(day))}（${weekday.format(day).replace('週', '')}）`]);
+      if (day + DAY / 2 >= start && day + DAY / 2 <= end) ticks.push([day + DAY / 2, '12 時']);
+    }
+    const common = { start, end, ticks, now: Date.now() };
+    drawChart($('temp-chart'), {
+      ...common,
+      label: `${town}未來 3 天的氣溫與體感溫度，詳細數值見下方表格`,
+      lines: [
+        { color: 'var(--ink)', dashed: true, points: hours.map((h) => [h.time, h.feel]) },
+        { color: 'var(--falling)', points: hours.map((h) => [h.time, h.temp]) },
+      ],
+      read(x) {
+        const h = closest(hours, x, (item) => item.time);
+        return { x: h.time, text: `${shortTime(h.time)}　${degrees(h.temp)}　體感 ${degrees(h.feel)}　${h.text}` };
+      },
+    });
+    drawChart($('rain-chart'), {
+      ...common, range: [0, 100],
+      label: `${town}未來 3 天每 3 小時的降雨機率，詳細數值見下方表格`,
+      bars: rains.map((r) => ({ from: r.time, to: r.end, value: r.value, color: 'var(--rising)' })),
+      read(x) {
+        const r = rains.find((item) => x >= item.time && x < item.end);
+        return r && { x: (r.time + r.end) / 2, text: `${shortTime(r.time)} 至 ${clock(r.end)}　降雨機率 ${percent(r.value)}` };
+      },
+    });
+    fillTable($('table'), ['時間', '天氣', '氣溫', '體感', '降雨機率', '濕度', '風'],
+      hours.map((h) => [shortTime(h.time), h.text, degrees(h.temp), degrees(h.feel), percent(h.rain), percent(h.humidity), h.wind]));
+  }
+
+  function showWeek() {
+    const days = data.weekly?.get(town);
+    if (!days) return;
+    const all = days.flatMap((day) => day.periods);
+    const lowest = Math.min(...all.map((p) => p.low));
+    const highest = Math.max(...all.map((p) => p.high));
+    $('days').replaceChildren(...days.map(({ date, periods }) => {
+      const item = el('li', '');
+      const name = el('div', dayName(date), 'date');
+      const day = weekday.format(dayStart(date));
+      name.append(el('br', ''), el('small', dayName(date) === shortDate(date) ? day : `${shortDate(date)} ${day}`));
+      const parts = [false, true].map((night) => {
+        const p = periods.find((x) => x.night === night);
+        const box = el('div', '', 'part');
+        if (!p) return box;
+        const text = el('span', p.text);
+        text.prepend(el('small', night ? '晚上' : '白天'), el('br', ''));
+        box.append(weatherIcon(p.text, night), text);
+        return box;
+      });
+      const low = Math.min(...periods.map((p) => p.low));
+      const high = Math.max(...periods.map((p) => p.high));
+      const span = el('div', '', 'span');
+      const track = el('div', '', 'track');
+      const bar = el('i', '');
+      const scale = 100 / (highest - lowest || 1);
+      bar.style.left = `${(low - lowest) * scale}%`;
+      bar.style.right = `${(highest - high) * scale}%`;
+      track.append(bar);
+      span.append(el('b', `${low}°`), track, el('b', `${high}°`));
+      const chances = periods.map((p) => p.rain).filter((v) => v !== null); // 較遠的日期沒有降雨機率
+      const rain = el('div', chances.length ? `${Math.max(...chances)}%` : '尚無預報', 'plain');
+      rain.prepend(el('small', '降雨機率'));
+      const uv = el('div', periods.find((p) => p.uv)?.uv ?? '–', 'plain');
+      uv.prepend(el('small', '紫外線'));
+      item.append(name, ...parts, span, rain, uv);
+      return item;
+    }));
+  }
+
+  function show() {
+    showNow();
+    showCare();
+    drawHourly();
+    showWeek();
+  }
+
+  function fillTowns() {
+    const names = [...(data.hourly ?? data.weekly ?? new Map()).keys()];
+    if (!names.length) return;
+    if (!names.includes(town)) town = names[0];
+    $('town').replaceChildren(...names.map((name) => new Option(name, name)));
+    $('town').value = town;
+    localStorage.setItem('town', town);
+  }
+
+  const fetchCare = (name) => Promise.all(Object.keys(INDEXES).map(async (key) => ({ key, ...await fetchHealth(key, name) })));
+
+  // 各項資料各自載入；更換縣市後，較慢回來的舊結果不會蓋掉新的
+  let request = 0;
+  async function load(reset) {
+    const mine = ++request;
+    if (reset) {
+      data = {};
+      for (const id of ['first', 'facts', 'temp-chart', 'rain-chart', 'days', 'table', 'town', 'care']) $(id).replaceChildren();
+      $('place').textContent = county;
+      $('time').textContent = '';
+    }
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    const failed = [];
+    const jobs = [['hourly', '3 天預報', fetchHourly, 'temp-chart'], ['weekly', '一週預報', fetchWeekly, 'days'], ['sky', '日月出沒', fetchSky], ['care', '健康提醒', fetchCare, 'care']];
+    await Promise.all(jobs.map(async ([key, name, fetchData, box]) => {
+      try {
+        const result = await fetchData(county);
+        if (mine !== request) return;
+        data[key] = result;
+        fillTowns();
+        show();
+      } catch (err) {
+        if (mine !== request) return;
+        console.warn(`${name}載入失敗：${err.message}`);
+        failed.push(name);
+        if (box && !data[key]) $(box).replaceChildren(el(box === 'days' ? 'li' : 'p', `${name}載入失敗，請按「更新」再試`, 'message error'));
+      }
+    }));
+    if (mine !== request) return;
+    if (failed.length) setStatus(`載入失敗：${failed.join('、')}`, true);
+    else setStatus(`更新於 ${clock(Date.now())}`);
+    $('refresh').disabled = false;
+  }
+
+  $('county').append(...COUNTIES.map((name) => new Option(name, name)));
+  $('county').value = county;
+  $('county').addEventListener('change', () => {
+    county = $('county').value;
+    localStorage.setItem('county', county);
+    load(true);
+  });
+  $('town').addEventListener('change', () => {
+    town = $('town').value;
+    localStorage.setItem('town', town);
+    show();
+  });
+  onResize($('temp-chart'), drawHourly);
+  $('refresh').addEventListener('click', () => load(false));
+  setInterval(() => load(false), REFRESH_MS);
+  load(true);
+</script>
+</body>
+</html>

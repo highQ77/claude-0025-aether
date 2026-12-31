@@ -1,0 +1,39 @@
+/* 卡片式頁面（預報、歷史）的版面 */
+body {
+  min-height: 100dvh; display: flex; flex-direction: column; gap: 10px; padding: 10px;
+  background: radial-gradient(900px 420px at 85% 0, color-mix(in srgb, var(--sky) 45%, transparent), transparent), linear-gradient(var(--sea), var(--sky));
+  background-attachment: fixed;
+}
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; padding: 12px 18px; }
+.title .brand { width: fit-content; margin-bottom: 3px; font-size: 14px; font-weight: 600; letter-spacing: .06em; text-decoration: none; }
+h1 { font-size: 20px; }
+nav { gap: 0 14px; }
+.state { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-left: auto; }
+.state label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
+main { display: grid; gap: 10px; grid-template-columns: repeat(12, minmax(0, 1fr)); }
+.card { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; animation: rise .5s var(--ease) backwards; }
+.card h2 { font-size: 15px; }
+.card p { margin: 0; }
+.head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 16px; min-height: 30px; margin-bottom: 6px; }
+.muted, .card small { color: var(--muted); font-size: 13px; }
+.message { margin: auto !important; padding: 20px 0; color: var(--muted); text-align: center; }
+.error { color: var(--error); }
+.big { font-size: 52px; font-weight: 300; line-height: 1.1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.big small { font-size: 18px; letter-spacing: 0; }
+dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 10px 16px; margin: 0; }
+dt { color: var(--muted); font-size: 13px; }
+dd { margin: 0; font-size: 18px; font-variant-numeric: tabular-nums; }
+.tables { margin-top: 10px; font-size: 14px; }
+.tables summary { cursor: pointer; color: var(--muted); }
+.tables > div { max-height: 340px; margin-top: 8px; overflow: auto; }
+.tables table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.tables th { position: sticky; top: 0; background: var(--card); color: var(--muted); font-weight: 400; text-align: left; }
+.tables :is(th, td) { padding: 5px 12px 5px 0; border-bottom: 1px solid var(--line); white-space: nowrap; }
+@media (max-width: 760px) {
+  body { padding: 6px; gap: 6px; }
+  main { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .card { grid-column: 1 / -1 !important; padding: 12px 14px 14px; }
+  nav { gap: 0 8px; }
+  .state { width: 100%; }
+  .state #status { flex: 1 1 100%; }
+}

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣即時觀測地圖｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<style>
+  .badge b { display: inline-block; margin-right: 3px; line-height: 1; }
+  #hint { margin: -8px 0 14px; color: var(--muted); font-size: 13px; }
+</style>
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map" aria-current="page">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>台灣即時觀測</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="tools">
+      <button id="reset">重設視角</button>
+    </div>
+  </main>
+
+  <aside class="panel" aria-label="觀測資訊">
+    <div class="views" id="metrics" role="group" aria-label="觀測項目"></div>
+    <div class="extremes">
+      <button id="hottest" disabled><span class="title">最高溫</span><span class="value">–</span><span class="where">載入中</span></button>
+      <button id="coldest" disabled><span class="title">最低溫</span><span class="value">–</span><span class="where">載入中</span></button>
+    </div>
+    <div class="scale-title"><h2 id="scale-name">氣溫分布</h2><span id="scale-unit">測站數／°C</span></div>
+    <ul id="scale"></ul>
+    <p id="hint" hidden></p>
+    <input id="search" type="search" placeholder="搜尋測站或地區" aria-label="搜尋測站或地區" autocomplete="off">
+    <div class="list">
+      <table>
+        <thead><tr><th>測站</th><th class="num">海拔 m</th><th class="num" id="column">氣溫 °C</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden>找不到符合的測站</p>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import {
+    METRICS, REFRESH_MS, describe, el, fetchStations, formatTime, latestTime, levelIn,
+  } from '/js/sources/stations.js';
+  import { createBaseMap, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { countTo, intro } from '/js/ui/effects.js';
+
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let all = [];
+  let partial = false; // 自動測站沒有載入
+  let metric = Object.hasOwn(METRICS, localStorage.getItem('metric')) ? localStorage.getItem('metric') : 'temp';
+  let stations = []; // 有目前項目資料的測站
+  const read = (s) => s[metric].toFixed(METRICS[metric].digits);
+  const withUnit = (s) => `${read(s)} ${METRICS[metric].unit}`;
+
+  // ---- 2D 地圖 ----
+  const map = createBaseMap('map', '觀測');
+  const layer = L.layerGroup().addTo(map);
+  const renderer = L.canvas({ padding: 0.5 }); // 測站很多，圓點用 canvas 畫比較順
+  const markers = new Map();
+
+  // 放得下的測站顯示數字，會重疊的縮成圓點，地圖縮小時圓點也變小；每次縮放後重新計算
+  function draw() {
+    layer.clearLayers();
+    markers.clear();
+    const placed = [];
+    const radius = map.getZoom() < 9 ? 3 : 5;
+    const wide = metric === 'wind' || metric === 'pressure' ? 58 : 46;
+    for (const s of stations) {
+      const p = map.project(s.latLng);
+      const fits = placed.every((q) => Math.abs(p.x - q.x) > wide || Math.abs(p.y - q.y) > 26);
+      if (fits) placed.push(p);
+      const { bg, ink } = levelIn(metric, s[metric]);
+      if (!fits) {
+        add(s, L.circleMarker(s.latLng, { renderer, radius, weight: 1, color: '#08294f', fillColor: bg, fillOpacity: 1 }));
+        continue;
+      }
+      const mark = el('span', read(s), 'badge');
+      if (metric === 'wind' && s.direction !== null) {
+        const arrow = el('b', '↓');
+        arrow.style.rotate = `${s.direction}deg`; // 北風（0 度）往南吹
+        mark.prepend(arrow);
+      }
+      mark.style.background = bg;
+      mark.style.color = ink;
+      add(s, L.marker(s.latLng, {
+        icon: L.divIcon({ className: 'station', html: mark, iconSize: [wide - 4, 22] }),
+        keyboard: false, // 鍵盤與報讀使用者可改用側邊清單
+      }));
+    }
+  }
+
+  function add(s, marker) {
+    markers.set(s.id, marker
+      .bindTooltip(el('span', `${s.name} ${withUnit(s)}`), { direction: 'top', offset: [0, -8] })
+      .bindPopup(() => describe(s))
+      .addTo(layer));
+  }
+
+  const views = createViews({
+    source: '觀測：中央氣象署',
+    setStatus,
+    reset2D: () => { map.closePopup(); flyHome(map); },
+    content: () => ({
+      note: METRICS[metric].note,
+      bars: stations.map((s) => ({
+        id: s.id, latLng: s.latLng, height: METRICS[metric].height(s[metric]), color: levelIn(metric, s[metric]).bg, tip: () => describe(s),
+      })),
+    }),
+  });
+
+  // ---- 側邊資訊 ----
+  function markSelected(id) {
+    for (const row of $('rows').rows) row.setAttribute('aria-selected', row.dataset.id === id);
+  }
+
+  function select(s) {
+    markSelected(s.id);
+    setStatus(summary());
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+    views.focus(s.id, s.name);
+    map.closePopup();
+    map.once('moveend', () => markers.get(s.id)?.openPopup());
+    flyToPoint(map, s.latLng);
+  }
+
+  function fillExtreme(id, title, s) {
+    const button = $(id);
+    button.disabled = false;
+    countTo(button.querySelector('.value'), `${read(s)}${METRICS[metric].short}`);
+    button.querySelector('.title').textContent = title;
+    button.querySelector('.where').textContent = `${s.name}，${s.area.slice(0, 3)}`;
+    button.onclick = () => select(s);
+  }
+
+  function fillScale() {
+    const { levels: LEVELS, name, unit, hint = '' } = METRICS[metric];
+    $('scale-name').textContent = `${name}分布`;
+    $('scale-unit').textContent = `測站數／${unit}`;
+    $('column').textContent = `${name} ${unit}`;
+    $('hint').textContent = hint;
+    $('hint').hidden = !hint;
+    const counts = LEVELS.map((level) => stations.filter((s) => levelIn(metric, s[metric]) === level).length);
+    const max = Math.max(...counts);
+    $('scale').replaceChildren(...LEVELS.map(({ label, bg }, i) => {
+      const fill = el('i', '');
+      fill.style.background = bg;
+      fill.style.height = `${(counts[i] / max) * 56}px`;
+      const column = el('div', '', 'column');
+      column.append(el('span', counts[i]), fill);
+      const item = el('li', '');
+      item.append(column, el('span', label, 'range'));
+      return item;
+    }));
+  }
+
+  function fillTable() {
+    const selected = $('rows').querySelector('[aria-selected="true"]')?.dataset.id;
+    $('rows').replaceChildren(...stations.toSorted((a, b) => b[metric] - a[metric]).map((s) => {
+      const button = el('button', s.name);
+      button.append(el('small', s.area));
+      const name = el('td', '');
+      name.append(button);
+      const swatch = el('i', '');
+      swatch.style.background = levelIn(metric, s[metric]).bg;
+      const temp = el('td', '', 'num temp');
+      temp.append(swatch, read(s));
+      const row = el('tr', '');
+      row.dataset.id = s.id;
+      row.append(name, el('td', s.altitude, 'num alt'), temp);
+      row.addEventListener('click', () => select(s)); // 按鈕的點擊也會傳到這裡
+      return row;
+    }));
+    markSelected(selected);
+    filterTable();
+  }
+
+  function filterTable() {
+    const keyword = $('search').value.trim().replaceAll('台', '臺');
+    let visible = 0;
+    for (const row of $('rows').rows) {
+      row.hidden = !row.cells[0].textContent.replaceAll('台', '臺').includes(keyword);
+      if (!row.hidden) visible++;
+    }
+    $('empty').hidden = visible > 0 || !stations.length;
+  }
+
+  const summary = () => `${stations.length} 個測站，${formatTime(latestTime(stations))}${partial ? '，其餘測站載入失敗' : ''}`;
+
+  function showMetric() {
+    for (const button of $('metrics').children) button.setAttribute('aria-pressed', button.dataset.metric === metric);
+    stations = all.filter((s) => s[metric] !== null);
+    if (!stations.length) return;
+    const sorted = stations.toSorted((a, b) => a[metric] - b[metric]);
+    fillExtreme('hottest', METRICS[metric].high, sorted.at(-1));
+    fillExtreme('coldest', METRICS[metric].low, sorted[0]);
+    fillScale();
+    fillTable();
+    draw();
+    views.update();
+  }
+
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      const result = await fetchStations();
+      partial = result.partial;
+      // 空間不足時優先顯示數字：46 開頭的氣象站，其次是主要測站
+      const rank = (s) => (s.id.startsWith('46') ? 2 : Number(s.main));
+      all = result.stations.sort((a, b) => rank(b) - rank(a));
+      showMetric();
+      intro();
+      setStatus(summary());
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('metrics').append(...Object.entries(METRICS).map(([key, { name }]) => {
+    const button = el('button', name);
+    button.dataset.metric = key;
+    button.setAttribute('aria-pressed', key === metric);
+    button.addEventListener('click', () => {
+      metric = key;
+      localStorage.setItem('metric', key);
+      map.closePopup();
+      showMetric();
+      if (stations.length) setStatus(summary());
+    });
+    return button;
+  }));
+  map.on('settled', draw);
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('refresh').addEventListener('click', load);
+  $('search').addEventListener('input', filterTable);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

@@ -1,0 +1,353 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣天氣特報｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .extremes > div { display: grid; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+  #all { margin: 12px 0 4px; }
+  #all[aria-pressed="true"] { background: var(--ink); color: var(--on-ink); font-weight: 600; }
+
+  .light { display: inline-flex; align-items: center; gap: 6px; font-size: 14px; white-space: nowrap; }
+  .light::before { content: ""; width: 11px; height: 11px; border-radius: 50%; background: var(--light); }
+  .key { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 14px; padding: 6px 12px; border-radius: var(--radius); }
+  .key .light { font-size: 13px; }
+
+  .detail { grid-area: detail; max-height: 42dvh; padding: 16px 24px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+  .detail article + article { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+  .detail h2 { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; font-size: 20px; line-height: 1.4; }
+  .detail h2 .light { font-weight: 400; }
+  .detail h3 { margin: 12px 0 0; font-size: 14px; font-weight: 600; }
+  .detail p { max-width: 76ch; margin: 4px 0 0; white-space: pre-line; }
+  .detail .meta { color: var(--muted); font-size: 14px; }
+
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 48dvh "detail" auto "panel" auto / minmax(0, 1fr); }
+    .detail { max-height: none; padding: 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .key { left: 10px; bottom: 28px; }
+    .list { max-height: none; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning" aria-current="page">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>台灣天氣特報</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="key" id="key"></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="特報內容" hidden></section>
+
+  <aside class="panel" aria-label="特報清單">
+    <div class="extremes">
+      <div><span>目前特報</span><span class="value" id="active-count">–</span><span id="active-note">載入中</span></div>
+      <div><span>影響縣市</span><span class="value" id="county-count">–</span><span id="county-note">載入中</span></div>
+    </div>
+    <button id="all" aria-pressed="true">顯示所有目前特報</button>
+    <div class="list" id="list"></div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { normalize, shortTime } from '/js/common.js';
+  import { LIGHTS, fetchWarnings, isCurrent, noLight, period } from '/js/sources/warnings.js';
+  import { createBaseMap, fitHome, flyHome, reducedMotion, viewPadding } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { countTo, enter, intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 5 * 60 * 1000;
+
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let warnings = [];
+  let selected = null; // null 代表顯示所有目前特報
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '特報');
+  const layer = L.featureGroup().addTo(map);
+  const shapes = new Map(); // 縣市或鄉鎮名稱 → 界線
+  const counties = [];
+
+  async function loadShapes() {
+    const [countyData, townData] = await Promise.all(['/data/counties.json', '/data/towns.json'].map(async (url) => {
+      const res = await fetch(url);
+      if (!res.ok) throw new Error('無法載入行政區界線');
+      return res.json();
+    }));
+    const toLatLng = (polygons) => polygons.map((rings) => rings.map((ring) => ring.map(([lon, lat]) => [lat, lon])));
+    for (const { name, polygons } of countyData.counties) {
+      counties.push(normalize(name));
+      shapes.set(normalize(name), toLatLng(polygons));
+    }
+    for (const { name, polygons } of townData.towns) shapes.set(name, toLatLng(polygons));
+  }
+
+  const countyOf = (area) => counties.find((county) => area.startsWith(county));
+  const shown = () => (selected ? [selected] : warnings.filter(isCurrent));
+
+  // 要標示的地區：縣市在前，鄉鎮在後；同一地區有多項特報時取最高燈號
+  function shownAreas() {
+    const byArea = new Map();
+    for (const w of shown()) {
+      for (const area of w.areas) byArea.set(area, [...(byArea.get(area) ?? []), w]);
+    }
+    return [...byArea].filter(([area]) => shapes.has(area))
+      .sort(([a], [b]) => counties.includes(b) - counties.includes(a))
+      .map(([area, list]) => ({
+        area,
+        isCounty: counties.includes(area),
+        ended: list.every((w) => !isCurrent(w)),
+        active: list.some((w) => w.state === 'active'),
+        names: [...new Set(list.map((w) => w.name))].join('、'),
+        display: list.reduce((max, w) => (w.display.rank > max.display.rank ? w : max)).display,
+      }));
+  }
+
+  function draw() {
+    layer.clearLayers();
+    for (const { area, ended, active, names, display: { color } } of shownAreas()) {
+      L.polygon(shapes.get(area), {
+        color: '#08294f', weight: 0.5, fillColor: color, fillOpacity: ended ? 0.3 : 0.9,
+        className: active ? 'active-warning' : '', // 生效中的地區緩慢明暗變化
+      }).bindTooltip(el('span', `${area}：${names}`), { sticky: true }).addTo(layer);
+    }
+    views.update();
+  }
+
+  function tip({ area, names, ended }) {
+    const box = el('div', '');
+    box.append(el('strong', area), el('div', names + (ended ? '（已結束）' : '')));
+    return box;
+  }
+
+  const views = createViews({
+    source: '特報：中央氣象署',
+    setStatus,
+    reset2D: () => flyHome(map),
+    content() {
+      const areas = shownAreas();
+      return {
+        note: areas.length ? '隆起的地區有特報，燈號越高隆起越多，已結束的為薄片。' : '目前沒有要標示的地區。',
+        view: selected?.id,
+        fit: selected ? areas.flatMap(({ area }) => shapes.get(area).flatMap(([outer]) => outer)) : [],
+        // 鄉鎮比所屬縣市略高，重疊時才看得到
+        blocks: areas.map((item) => ({
+          id: item.area, polygons: shapes.get(item.area), color: item.display.color,
+          height: (item.ended ? 0.15 : item.display.rank * 0.8) + (item.isCounty ? 0 : 0.1),
+          tip: () => tip(item),
+        })),
+      };
+    },
+  });
+
+  // ---- 詳情與清單 ----
+  function lightTag(w) {
+    const tag = el('span', w.light ? `${w.light}燈號` : '無燈號', 'light');
+    tag.style.setProperty('--light', w.display.color);
+    return tag;
+  }
+
+  // 依縣市整理地區，例如「屏東縣：恆春鎮、車城鄉」
+  function groupAreas(areas) {
+    const groups = new Map();
+    for (const area of areas) {
+      const county = countyOf(area) ?? area;
+      const town = area.slice(county.length);
+      groups.set(county, [...(groups.get(county) ?? []), ...(town ? [town] : [])]);
+    }
+    return [...groups].map(([county, towns]) => (towns.length ? `${county}：${towns.join('、')}` : county));
+  }
+
+  function article(w) {
+    const box = el('article', '');
+    const title = el('h2', w.name);
+    if (!w.cancelled) title.append(lightTag(w));
+    box.append(title, el('p', period(w) + (w.criteria ? `。標準：${w.criteria}` : ''), 'meta'));
+    for (const { title: heading, text } of w.sections) {
+      if (heading) box.append(el('h3', heading));
+      box.append(el('p', text));
+    }
+    if (w.instruction) box.append(el('h3', '注意事項'), el('p', w.instruction));
+    const lines = groupAreas(w.areas);
+    const hasTowns = lines.some((line) => line.includes('：'));
+    if (lines.length) box.append(el('h3', '影響地區'), el('p', lines.join(hasTowns ? '\n' : '、')));
+    if (w.web) {
+      const link = el('a', '查看氣象署原文');
+      link.href = w.web;
+      link.target = '_blank';
+      link.rel = 'noopener';
+      const line = el('p', '', 'meta');
+      line.append(link);
+      box.append(line);
+    }
+    return box;
+  }
+
+  let failed = [];
+  function fillDetail() {
+    const list = shown();
+    $('detail').hidden = false;
+    $('detail').scrollTop = 0;
+    if (list.length) return $('detail').replaceChildren(...list.map(article));
+    const box = el('article', '');
+    box.append(
+      el('h2', failed.length ? '無法確認目前是否有特報' : '目前沒有天氣特報'),
+      el('p', failed.length ? `${failed.join('、')}資料載入失敗，請按「更新」再試一次。` : '左側可以查看最近結束的特報。', 'meta'),
+    );
+    $('detail').replaceChildren(box);
+  }
+
+  function markSelected() {
+    $('all').setAttribute('aria-pressed', !selected);
+    for (const button of $('list').querySelectorAll('button')) {
+      button.setAttribute('aria-pressed', button.dataset.id === selected?.id);
+    }
+  }
+
+  function select(w) {
+    selected = w;
+    markSelected();
+    fillDetail();
+    enter($('detail'));
+    draw();
+    map.invalidateSize({ pan: false }); // 詳情高度會改變地圖大小
+    if (w && layer.getLayers().length) {
+      map.flyToBounds(layer.getBounds(), {
+        ...viewPadding(map, 40, 70, 40, 60), maxZoom: 9.5,
+        duration: 0.9, animate: !reducedMotion.matches,
+      });
+    } else {
+      flyHome(map);
+    }
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+  }
+
+  function fillList() {
+    const groups = [
+      ['目前特報', warnings.filter(isCurrent), ''],
+      ['最近結束', warnings.filter((w) => !isCurrent(w)), 'ended'],
+    ];
+    $('list').replaceChildren(...groups.filter(([, list]) => list.length).flatMap(([title, list, className]) => {
+      const items = el('ul', '', `items ${className}`);
+      items.append(...list.map((w) => {
+        const button = el('button', '');
+        button.dataset.id = w.id;
+        button.append(el('span', w.name, 'name'), w.cancelled ? '' : lightTag(w), el('small', period(w)));
+        button.addEventListener('click', () => select(w));
+        const item = el('li', '');
+        item.append(button);
+        return item;
+      }));
+      return [el('h2', title, 'group'), items];
+    }));
+    markSelected();
+  }
+
+  function fillSummary() {
+    const current = warnings.filter(isCurrent);
+    const upcoming = current.filter((w) => w.state === 'upcoming').length;
+    const affected = [...new Set(current.flatMap((w) => w.areas.map(countyOf)).filter(Boolean))];
+    const unknown = failed.length > 0;
+    countTo($('active-count'), current.length || (unknown ? '?' : 0));
+    $('active-note').textContent = unknown ? '部分資料未載入'
+      : upcoming ? `其中 ${upcoming} 項即將生效` : current.length ? '生效中' : '沒有特報';
+    countTo($('county-count'), affected.length || (unknown ? '?' : 0));
+    $('county-note').textContent = `共 ${counties.length} 縣市`;
+  }
+
+  // ---- 載入 ----
+  const shapesReady = loadShapes();
+
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      await shapesReady;
+      ({ warnings, failed } = await fetchWarnings());
+      selected = warnings.find((w) => w.id === selected?.id) ?? null;
+      const firstLoad = $('detail').hidden;
+      fillSummary();
+      fillList();
+      fillDetail();
+      draw();
+      if (firstLoad) fitHome(map); // 詳情出現後地圖變矮，需要重新置中
+      intro();
+      if (failed.length) setStatus(`載入失敗：${failed.join('、')}`, true);
+      else setStatus(`更新於 ${shortTime(Date.now())}`);
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('key').append(
+    ...Object.keys(LIGHTS).map((light) => lightTag({ light, display: LIGHTS[light] })),
+    lightTag({ light: null, display: noLight() }),
+  );
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('all').addEventListener('click', () => select(null));
+  $('refresh').addEventListener('click', load);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

@@ -1,0 +1,359 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>雷達回波與衛星雲圖｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  #photo { position: absolute; inset: 0; z-index: 1; display: grid; place-items: center; margin: 0; background: #000; }
+  #photo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+  .stage.photo :is(.views, #reset, .corner) { display: none; }
+  .stage.photo .tools { z-index: 3; }
+  .echo { image-rendering: pixelated; }
+  .key { padding: 8px 12px; border-radius: var(--radius); font-size: 12px; }
+  .key i { display: block; width: 260px; height: 10px; border-radius: 2px;
+    background: linear-gradient(90deg, #00ffff, #00a3ff 7.7%, #0048ff 15.4%, #0000ff 23%, #00ff00 23.1%, #00c800 30.8%, #009600 38.5%, #ffff00 46.2%, #ffc800 53.8%, #ff7800 61.5%, #ff0000 69.2%, #c80000 76.9%, #960000 84.6%, #ff00ff 92.3%, #9600ff); }
+  .key div { display: flex; justify-content: space-between; font-variant-numeric: tabular-nums; }
+  .key .player { display: grid; grid-template-columns: auto 1fr; align-items: center; gap: 6px 10px; width: 260px; margin-bottom: 10px; pointer-events: auto; }
+  .key .player[hidden] { display: none; }
+  .key .player button, .player select { min-height: 30px; padding: 0 10px; font-size: 13px; }
+  .key .player input { width: 100%; min-width: 0; accent-color: var(--accent); }
+  .key .player output { grid-column: 1 / -1; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .key .player .row { grid-column: 1 / -1; display: flex; gap: 8px; }
+  .key .player .row > * { flex: 1; }
+  .about { margin: 18px 0 0; color: var(--muted); font-size: 14px; }
+  @media (min-width: 761px) { #photo { inset: 0 0 auto -388px; height: 100dvh; padding-left: 388px; } } /* 黑底延伸到側欄下方 */
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar" aria-current="page">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>雷達與衛星</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <figure id="photo" hidden><img alt=""></figure>
+    <div class="key" aria-label="雷達回波強度，單位 dBZ，數字越大代表降水越強">
+      <div class="player" id="player" role="group" aria-label="播放過去的雷達回波">
+        <button id="play">▶ 播放</button>
+        <input id="seek" type="range" min="0" max="0" value="0" aria-label="時間" disabled>
+        <output id="when">播放過去的回波，看雨往哪裡移動</output>
+        <div class="row">
+          <select id="hours" aria-label="播放長度"><option value="7">近 1 小時</option><option value="13">近 2 小時</option></select>
+          <button id="live" hidden>回到最新</button>
+        </div>
+      </div>
+      <div><span>回波強度 dBZ，越右邊降水越強</span></div>
+      <i></i>
+      <div><span>0</span><span>15</span><span>30</span><span>45</span><span>65</span></div>
+    </div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <aside class="panel" aria-label="圖片清單">
+    <div class="list" id="list"></div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { clock, shortTime } from '/js/common.js';
+  import { createBaseMap, flyHome } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { BASE, ECHO_BOUNDS, LATE_MS, fetchEcho, fetchEchoTimes, loadImage, readInfo } from '/js/sources/radars.js';
+  import { intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 5 * 60 * 1000;
+  const PRODUCTS = [
+    { id: 'O-A0058-006', group: '雷達回波', name: '臺灣附近', type: 'png', about: '雷達偵測到的降水強度，每 10 分鐘更新，可以看出哪裡正在下雨。海面上零星的斑點可能是雜波。' },
+    { id: 'O-A0058-005', group: '雷達回波', name: '較大範圍', type: 'png', about: '涵蓋臺灣周圍海域，適合看正在接近的雨帶。離雷達越遠，偵測越不完整。' },
+    { id: 'O-C0042-002', group: '衛星雲圖', name: '臺灣，彩色', type: 'jpg', about: '紅外線雲圖，白天晚上都能看。' },
+    { id: 'O-C0042-006', group: '衛星雲圖', name: '臺灣，色調強化', type: 'jpg', about: '以顏色標出雲頂溫度。雲頂越冷，通常代表對流越旺盛。' },
+    { id: 'O-C0042-004', group: '衛星雲圖', name: '臺灣，黑白', type: 'jpg', about: '紅外線雲圖，越白代表雲頂越高。' },
+    { id: 'O-C0042-008', group: '衛星雲圖', name: '臺灣，可見光', type: 'jpg', about: '和肉眼看到的相同，晚上沒有陽光，畫面會是黑的。' },
+    { id: 'O-C0042-001', group: '衛星雲圖', name: '全球，彩色', type: 'jpg', about: '向日葵衛星拍攝的東亞與西太平洋。' },
+  ];
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let current = PRODUCTS[0];
+  let shown; // 目前顯示的雷達圖 { url, bounds }
+
+  const map = createBaseMap('map', '雷達', { wide: true });
+  let overlay;
+
+  const views = createViews({
+    source: '雷達：中央氣象署',
+    setStatus,
+    reset2D: resetMap,
+    content: () => ({
+      note: '雷達回波平鋪在地面上方，不代表實際高度。',
+      image: playing ? { url: frames[frame].flat, bounds: ECHO_BOUNDS } : shown,
+    }),
+  });
+
+  function resetMap() {
+    if (shown && current === PRODUCTS[1]) map.flyToBounds(shown.bounds, { duration: 0.9 });
+    else flyHome(map);
+  }
+
+  // 雷達圖是等經緯度投影，網頁地圖是麥卡托投影；逐列重新取樣，位置才會準確
+  function toMercator(image, [[south], [north]]) {
+    const size = 1800;
+    const canvas = document.createElement('canvas');
+    canvas.width = canvas.height = size;
+    const context = canvas.getContext('2d');
+    context.imageSmoothingEnabled = false;
+    const rad = Math.PI / 180;
+    const forward = (lat) => Math.log(Math.tan(Math.PI / 4 + (lat * rad) / 2));
+    const [top, bottom] = [forward(north), forward(south)];
+    for (let row = 0; row < size; row++) {
+      const lat = (2 * Math.atan(Math.exp(top + ((row + 0.5) / size) * (bottom - top))) - Math.PI / 2) / rad;
+      const source = Math.min(image.height - 1, Math.floor(((north - lat) / (north - south)) * image.height));
+      context.drawImage(image, 0, source, image.width, 1, 0, row, size, 1);
+    }
+    return new Promise((resolve) => { canvas.toBlob((blob) => resolve(URL.createObjectURL(blob))); });
+  }
+
+  // ---- 播放過去的回波；網格資料較大，按下播放才載入 ----
+  const FRAME_MS = 450;
+  const HOLD_MS = 1500; // 最後一張停久一點，看得出動畫重新開始
+  let frames = []; // { time, flat, mercator, layer }，由舊到新
+  let frame = 0;
+  let playing = false; // 正在顯示過去的回波，包含暫停
+  let timer;
+  let job = 0;
+
+  function showFrame(i) {
+    frame = i;
+    overlay?.setOpacity(0);
+    frames.forEach(({ layer }, n) => layer.setOpacity(n === i ? 0.85 : 0));
+    const { time } = frames[i];
+    const text = `${shortTime(time)}${i === frames.length - 1 ? '，最後一張' : ''}`;
+    $('when').textContent = text;
+    $('seek').value = i;
+    $('seek').setAttribute('aria-valuetext', text);
+    setStatus(`播放過去的回波：${shortTime(time)}`);
+    views.update();
+  }
+
+  function pause() {
+    clearTimeout(timer);
+    timer = undefined;
+    $('play').textContent = '▶ 播放';
+  }
+
+  function run() {
+    $('play').textContent = '❚❚ 暫停';
+    const next = () => {
+      timer = setTimeout(() => {
+        showFrame((frame + 1) % frames.length);
+        next();
+      }, frame === frames.length - 1 ? HOLD_MS : FRAME_MS);
+    };
+    next();
+  }
+
+  function clearFrames(list) {
+    for (const { layer, flat, mercator } of list) {
+      layer.remove();
+      URL.revokeObjectURL(flat);
+      URL.revokeObjectURL(mercator);
+    }
+  }
+
+  // 清除動畫，回到最新的回波圖
+  function stopPlayer() {
+    job++;
+    pause();
+    playing = false;
+    clearFrames(frames);
+    frames = [];
+    overlay?.setOpacity(0.85);
+    $('live').hidden = true;
+    $('play').disabled = $('hours').disabled = false;
+    $('seek').disabled = true;
+    $('when').textContent = '播放過去的回波，看雨往哪裡移動';
+    views.update();
+  }
+
+  async function loadFrames() {
+    stopPlayer();
+    const mine = job;
+    $('play').disabled = $('hours').disabled = true;
+    $('live').hidden = false;
+    $('live').textContent = '取消';
+    $('when').textContent = '載入中…';
+    const loaded = [];
+    try {
+      const times = (await fetchEchoTimes()).slice(-Number($('hours').value));
+      const queue = [...times];
+      let error;
+      let done = 0;
+      await Promise.all(Array.from({ length: 4 }, async () => {
+        while (queue.length && mine === job) {
+          try {
+            loaded.push(await fetchEcho(queue.shift()));
+          } catch (err) {
+            error = err;
+          }
+          if (mine === job) $('when').textContent = `載入中… ${++done}／${times.length}`;
+        }
+      }));
+      for (const item of loaded) item.layer = L.imageOverlay(item.mercator, ECHO_BOUNDS, { opacity: 0, className: 'echo', alt: '' });
+      if (mine !== job) return clearFrames(loaded); // 載入期間按了取消或換圖
+      if (loaded.length < 2) {
+        clearFrames(loaded);
+        throw error ?? new Error('沒有足夠的資料');
+      }
+      frames = loaded.sort((a, b) => a.time - b.time);
+      for (const { layer } of frames) layer.addTo(map);
+      playing = true;
+      $('seek').max = frames.length - 1;
+      $('seek').disabled = $('play').disabled = $('hours').disabled = false;
+      $('live').textContent = '回到最新';
+      showFrame(0);
+      if (loaded.length < times.length) $('when').textContent += `，少 ${times.length - loaded.length} 張`;
+      run();
+    } catch (err) {
+      if (mine !== job) return;
+      stopPlayer();
+      $('when').textContent = `無法播放：${err.message}`;
+    }
+  }
+
+  $('play').addEventListener('click', () => {
+    if (!playing) loadFrames();
+    else if (timer) pause();
+    else run();
+  });
+  $('seek').addEventListener('input', () => { pause(); showFrame(Number($('seek').value)); });
+  $('hours').addEventListener('change', () => { if (playing) loadFrames(); });
+  $('live').addEventListener('click', () => { stopPlayer(); load(); });
+
+  let request = 0;
+  let blobUrl;
+  async function load() {
+    const mine = ++request;
+    const product = current;
+    const radar = product.type === 'png';
+    $('refresh').disabled = true;
+    setStatus('載入中…');
+    try {
+      const { time, bounds } = await readInfo(product);
+      // 圖片網址固定，加上時間才會取得新圖
+      const image = await loadImage(`${BASE}${product.id}.${product.type}?t=${time}`);
+      const url = image.src;
+      const mercator = radar ? await toMercator(image, bounds) : null;
+      if (mine !== request) {
+        URL.revokeObjectURL(url);
+        return mercator && URL.revokeObjectURL(mercator);
+      }
+      document.querySelector('.stage').classList.toggle('photo', !radar);
+      $('photo').hidden = radar;
+      if (radar) {
+        overlay?.remove();
+        if (blobUrl) URL.revokeObjectURL(blobUrl);
+        blobUrl = mercator;
+        overlay = L.imageOverlay(mercator, bounds, { opacity: playing ? 0 : 0.85, className: 'echo', alt: '雷達回波' }).addTo(map);
+        const changed = shown?.bounds.join() !== bounds.join();
+        const first = !shown;
+        const old = shown?.url;
+        if (old) setTimeout(() => URL.revokeObjectURL(old), 10_000); // 3D 可能還在讀取
+        shown = { url, bounds };
+        if (changed && !first) resetMap();
+        views.update();
+      } else {
+        const img = $('photo').firstElementChild;
+        if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+        img.src = url;
+        img.alt = `衛星雲圖（${product.name}），${shortTime(time)}`;
+      }
+      const late = Date.now() - time > LATE_MS;
+      setStatus(`${shortTime(time)} 觀測${late ? '，資料延遲' : ''}`, late);
+      if (playing) showFrame(frame); // 狀態列維持顯示播放中的時間
+      intro();
+    } catch (err) {
+      if (mine !== request) return;
+      // 換圖失敗時，畫面上仍是前一張圖，必須說清楚
+      setStatus(`${product.group}（${product.name}）載入失敗：${err.message}`, true);
+    } finally {
+      if (mine === request) $('refresh').disabled = false;
+    }
+  }
+
+  $('list').append(...['雷達回波', '衛星雲圖'].flatMap((group) => {
+    const items = el('ul', '', 'items');
+    items.append(...PRODUCTS.filter((p) => p.group === group).map((product) => {
+      const button = el('button', '');
+      button.append(el('span', product.name, 'name'), '', el('small', product.about));
+      button.setAttribute('aria-pressed', product === current);
+      button.addEventListener('click', () => {
+        current = product;
+        stopPlayer();
+        $('player').hidden = product !== PRODUCTS[0];
+        for (const other of $('list').querySelectorAll('button')) other.setAttribute('aria-pressed', other === button);
+        document.querySelector('.stage').scrollIntoView({ block: 'nearest' });
+        load();
+      });
+      const item = el('li', '');
+      item.append(button);
+      return item;
+    }));
+    return [el('h2', group, 'group'), items];
+  }));
+
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('refresh').addEventListener('click', load);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

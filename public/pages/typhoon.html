@@ -1,0 +1,440 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>颱風路徑｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  #notice { margin: 0 0 4px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
+  .state-tag { color: var(--muted); font-size: 13px; }
+  .state-tag.current { color: var(--panel); background: var(--accent); padding: 0 8px; border-radius: 10px; font-weight: 600; line-height: 20px; }
+  .strength { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; }
+  .strength::before { content: ""; width: 10px; height: 10px; border-radius: 50%; background: var(--c); }
+  td.wind { padding-left: 12px; }
+
+  .corner { bottom: 34px; }
+  .key { display: flex; flex-wrap: wrap; gap: 2px 14px; max-width: calc(100% - 32px); padding: 6px 12px; border-radius: var(--radius); font-size: 13px; }
+  .key .line, .key .ring { display: inline-flex; align-items: center; gap: 7px; }
+  .key .line::before { content: ""; width: 28px; height: 12px; border-radius: 3px; background: linear-gradient(90deg, var(--pick) 60%, transparent 0) 2px 50% / 8px 2px repeat-x, var(--sea); }
+  .key .ring::before { content: ""; width: 12px; height: 12px; border: 1.5px solid var(--c); border-radius: 50%; background: color-mix(in srgb, var(--c) 25%, transparent); }
+
+  .detail { grid-area: detail; padding: 16px 24px; }
+  .detail h2 { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 12px; font-size: 20px; line-height: 1.4; }
+  .detail p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .facts { display: flex; flex-wrap: wrap; gap: 10px 32px; margin: 12px 0 8px; }
+  .facts dt { color: var(--muted); font-size: 13px; }
+  .facts dd { margin: 0; font-size: 20px; font-weight: 300; line-height: 1.4; font-variant-numeric: tabular-nums; }
+
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 52dvh "detail" auto "panel" auto / minmax(0, 1fr); }
+    .detail { padding: 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .key { left: 10px; bottom: 28px; max-width: calc(100% - 20px); font-size: 12px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon" aria-current="page">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>颱風路徑</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="key" id="key"></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="颱風詳情" hidden>
+    <h2 id="name"></h2>
+    <p id="moment"></p>
+    <dl class="facts" id="facts"></dl>
+    <p>警報發布情形請看<a href="/warning">特報頁</a>，防颱請以中央氣象署公告為準。</p>
+  </section>
+
+  <aside class="panel" aria-label="颱風清單">
+    <p id="notice" hidden></p>
+    <ul class="items" id="storms"></ul>
+    <h2 class="group" id="track-title" hidden>路徑（點選可看當時狀態）</h2>
+    <div class="list">
+      <table id="track" hidden>
+        <thead><tr><th>時間</th><th>強度</th><th class="num">風速 m/s</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { cssColor, el } from '/js/sources/stations.js';
+  import { shortTime as formatTime } from '/js/common.js';
+  import { STRENGTHS, beaufort, fetchStorms, strengthOf } from '/js/sources/typhoons.js';
+  import { centerFor, createBaseMap, reducedMotion, viewPadding } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { enter, intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 10 * 60 * 1000;
+  const TAIWAN = [23.7, 121];
+
+  const RINGS = [
+    { key: 'gale', label: '7 級風暴風圈', color: '--gale' },
+    { key: 'storm', label: '10 級風暴風圈', color: '--storm' },
+  ];
+
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let storms = [];
+  let storm; // 目前選取的颱風
+  let point; // 目前選取的時間點
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '颱風', { wide: true });
+  map.attributionControl.addAttribution('海岸線：Natural Earth');
+  const layer = L.layerGroup().addTo(map);
+
+  // 四個象限的半徑不同，沿著方位角逐點計算輪廓
+  function ringPoints([lat, lon], { radius, quadrants }) {
+    const points = [];
+    for (let angle = 0; angle <= 360; angle += 5) {
+      for (const bearing of angle % 90 === 0 ? [angle - 0.01, angle] : [angle]) {
+        const quadrant = ['NE', 'SE', 'SW', 'NW'][Math.floor((((bearing % 360) + 360) % 360) / 90)];
+        const degrees = (quadrants[quadrant] ?? radius) / 111.32;
+        const rad = (bearing * Math.PI) / 180;
+        points.push([
+          lat + degrees * Math.cos(rad),
+          lon + (degrees * Math.sin(rad)) / Math.cos((lat * Math.PI) / 180),
+        ]);
+      }
+    }
+    return points;
+  }
+
+  // 北半球氣旋的符號：中心加上兩條逆時針的旋臂
+  const CYCLONE = `<svg viewBox="-24 -24 48 48" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round">
+    <path d="M13 0A13 13 0 0 0 0-13C6-19 13-21 19-20"/><path d="M-13 0A13 13 0 0 0 0 13C-6 19-13 21-19 20"/></svg>`;
+
+  function pointLabel(p) {
+    const strength = p.change ?? strengthOf(p.wind).name;
+    return `${formatTime(p.time)}${p.forecast ? ' 預報' : ''}，${strength}`;
+  }
+
+  // animated：路徑由起點逐步畫出，時間點依序出現
+  function drawStorm(s, animated) {
+    const active = s === storm;
+    const opacity = active ? 1 : 0.5;
+    if (active) {
+      for (const p of s.forecast) {
+        if (!p.probability) continue;
+        L.circle(p.latLng, {
+          radius: p.probability * 1000, interactive: false,
+          color: cssColor('--pick'), weight: 1, opacity: 0.6, fillOpacity: 0.07,
+        }).addTo(layer);
+      }
+      for (const { key, color } of RINGS) {
+        if (point[key]) {
+          L.polygon(ringPoints(point.latLng, point[key]), {
+            interactive: false, color: cssColor(color), weight: 1.5, fillOpacity: 0.2,
+          }).addTo(layer);
+        }
+      }
+    }
+    const line = L.polyline(s.past.map((p) => p.latLng), {
+      color: cssColor('--pick'), weight: 2, opacity: 0.8 * opacity, interactive: false, className: animated ? 'draw-line' : '',
+    }).addTo(layer);
+    line.getElement()?.setAttribute('pathLength', 1); // 讓動畫不必計算實際長度
+    L.polyline([s.latest, ...s.forecast].map((p) => p.latLng), {
+      color: cssColor('--pick'), weight: 2, dashArray: '5 6', opacity: 0.8 * opacity, interactive: false,
+    }).addTo(layer);
+    for (const [i, p] of [...s.past, ...s.forecast].entries()) {
+      const chosen = active && p === point;
+      const { color } = strengthOf(p.wind);
+      const dot = L.circleMarker(p.latLng, {
+        className: animated ? 'appear' : '',
+        radius: chosen ? 8 : 5,
+        color: chosen ? cssColor('--pick') : p.forecast ? color : cssColor('--deep'),
+        weight: chosen ? 3 : 1.5,
+        opacity, fillOpacity: opacity,
+        fillColor: p.forecast && !chosen ? cssColor('--sea') : color,
+      })
+        .bindTooltip(el('span', active ? pointLabel(p) : `${s.name}，${pointLabel(p)}`), { direction: 'top', offset: [0, -6] })
+        .on('click', () => select(s, p))
+        .addTo(layer);
+      dot.getElement()?.style.setProperty('--delay', `${i * 45}ms`);
+    }
+    if (s.current) {
+      L.marker(s.latest.latLng, {
+        icon: L.divIcon({ className: 'cyclone', html: CYCLONE, iconSize: [46, 46] }), interactive: false, keyboard: false,
+      }).addTo(layer);
+    }
+  }
+
+  let drawn; // 上次畫的颱風，換颱風時才播放路徑動畫
+  function draw() {
+    layer.clearLayers();
+    for (const s of storms) if (s.current && s !== storm) drawStorm(s, !drawn);
+    if (storm) drawStorm(storm, storm.id !== drawn);
+    drawn = storm?.id;
+    views.update();
+  }
+
+  document.addEventListener('themechange', draw);
+
+  // 同時看得到颱風路徑與臺灣
+  function fitStorm(animate) {
+    if (!storm) return map.setView(centerFor(map, TAIWAN, 5), 5, { animate: false });
+    const bounds = L.latLngBounds([TAIWAN, ...[...storm.past, ...storm.forecast].map((p) => p.latLng)]);
+    const options = { ...viewPadding(map, 50, 70, 50, 90), maxZoom: 7 };
+    if (animate && !reducedMotion.matches) map.flyToBounds(bounds, { ...options, duration: 0.9 });
+    else map.fitBounds(bounds, { ...options, animate: false });
+  }
+
+  function tip(s, p) {
+    const box = el('div', '');
+    box.append(
+      el('strong', `${s.name}${s.current ? '' : '（已結束）'}`),
+      el('div', pointLabel(p)),
+      el('div', p.wind === null ? '風速未提供' : `最大風速 ${p.wind} m/s（${beaufort(p.wind)}）`),
+    );
+    return box;
+  }
+
+  const pointId = (s, p) => `${s.id}|${p.time}`;
+  const shownStorms = () => storms.filter((s) => s.current || s === storm);
+  const views = createViews({
+    source: '颱風：中央氣象署｜海岸線：Natural Earth',
+    setStatus,
+    reset2D: () => fitStorm(true),
+    options: {
+      wide: true,
+      onPick(id) {
+        for (const s of storms) {
+          const p = [...s.past, ...s.forecast].find((item) => pointId(s, item) === id);
+          if (p) return select(s, p);
+        }
+      },
+    },
+    content: () => ({
+      note: '柱高代表近中心最大風速。',
+      view: storm?.id,
+      selected: storm && pointId(storm, point),
+      fit: [TAIWAN, ...(storm ? [...storm.past, ...storm.forecast].map((p) => p.latLng) : [])],
+      barWidth: 0.42,
+      bars: shownStorms().flatMap((s) => [...s.past, ...s.forecast].map((p) => ({
+        id: pointId(s, p), latLng: p.latLng, height: (p.wind ?? 0) * 0.12,
+        color: strengthOf(p.wind).color, tip: () => tip(s, p),
+      }))),
+      tracks: shownStorms().flatMap((s) => {
+        const opacity = s === storm ? 1 : 0.4;
+        return [
+          { points: s.past.map((p) => p.latLng), opacity },
+          { points: [s.latest, ...s.forecast].map((p) => p.latLng), opacity, dashed: true },
+        ];
+      }),
+      discs: storm ? [
+        ...storm.forecast.filter((p) => p.probability).map((p) => ({
+          points: ringPoints(p.latLng, { radius: p.probability, quadrants: {} }), color: cssColor('--pick'), opacity: 0.12,
+        })),
+        ...RINGS.filter(({ key }) => point[key]).map(({ key, color }) => ({
+          points: ringPoints(point.latLng, point[key]), color: cssColor(color), opacity: 0.3,
+        })),
+      ] : [],
+    }),
+  });
+
+  // ---- 詳情與清單 ----
+  function strengthTag(p) {
+    const { name, color } = strengthOf(p.wind);
+    const tag = el('span', p.change ?? name, 'strength');
+    tag.style.setProperty('--c', color);
+    return tag;
+  }
+
+  const stateTag = (s) => el('span', s.current ? '活動中' : '已結束', `state-tag${s.current ? ' current' : ''}`);
+
+  function fillDetail() {
+    const [lat, lon] = point.latLng;
+    const wind = (value) => (value === null ? '–' : `${value} m/s（${beaufort(value)}）`);
+    const facts = [
+      ['強度', strengthTag(point)],
+      ['中心位置', `${Math.abs(lat)}°${lat < 0 ? 'S' : 'N'} ${lon}°E`],
+      ['中心氣壓', point.pressure === null ? '–' : `${point.pressure} hPa`],
+      ['最大風速', wind(point.wind)],
+      ['瞬間最大陣風', wind(point.gust)],
+      ['移動', point.speed === null ? '–' : `${point.direction ? `向${point.direction}，` : ''}時速 ${point.speed} km`],
+      ['暴風半徑（7 級／10 級）', point.gale ? `${point.gale.radius}／${point.storm?.radius ?? '–'} km` : '–'],
+    ];
+    $('name').replaceChildren(`${storm.name} ${storm.english}`.trim(), stateTag(storm));
+    const kind = !point.forecast ? '觀測' : storm.current ? '預報' : '當時的預報';
+    $('moment').textContent = `${storm.number}，${formatTime(point.time)} ${kind}`;
+    $('facts').replaceChildren(...facts.map(([term, value]) => {
+      const box = el('div', '');
+      const dd = el('dd', '');
+      dd.append(value);
+      box.append(el('dt', term), dd);
+      return box;
+    }));
+  }
+
+  function fillTrack() {
+    // 最新的排在最上面，預報在觀測之前
+    $('rows').replaceChildren(...[...storm.past, ...storm.forecast].reverse().map((p) => {
+      const button = el('button', formatTime(p.time));
+      if (p.forecast) button.append(el('small', storm.current ? '預報' : '當時的預報'));
+      const time = el('td', '');
+      time.append(button);
+      const strength = el('td', '');
+      strength.append(strengthTag(p));
+      const row = el('tr', '');
+      row.setAttribute('aria-selected', p === point);
+      row.append(time, strength, el('td', p.wind ?? '–', 'num wind'));
+      row.addEventListener('click', () => select(storm, p));
+      return row;
+    }));
+  }
+
+  function fillStorms() {
+    $('storms').replaceChildren(...storms.map((s) => {
+      const button = el('button', '');
+      button.setAttribute('aria-pressed', s === storm);
+      button.append(el('span', `${s.name} ${s.english}`.trim()), stateTag(s),
+        el('small', `${s.number}，最後觀測 ${formatTime(s.latest.time)}`));
+      button.addEventListener('click', () => select(s, s.latest));
+      const item = el('li', '');
+      item.append(button);
+      return item;
+    }));
+  }
+
+  function markTrack() {
+    const points = [...storm.past, ...storm.forecast].reverse();
+    [...$('rows').rows].forEach((row, i) => row.setAttribute('aria-selected', points[i] === point));
+  }
+
+  function select(s, p) {
+    const changed = s !== storm;
+    storm = s;
+    point = p;
+    if (changed) {
+      fillStorms();
+      fillTrack();
+    } else {
+      markTrack(); // 只更新選取狀態，保留捲動位置與鍵盤焦點
+    }
+    fillDetail();
+    draw();
+    if (changed) {
+      fitStorm(true);
+      enter($('detail'));
+      enter(document.querySelector('.panel'));
+    }
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+  }
+
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      storms = await fetchStorms();
+      const active = storms.filter((s) => s.current).length;
+
+      const previous = storm;
+      const wasLatest = point === storm?.latest;
+      storm = storms.find((s) => s.id === previous?.id) ?? storms[0];
+      // 原本看的是最新觀測就跟著更新，否則保留選取的時間
+      point = storm && ((!wasLatest && [...storm.past, ...storm.forecast].find((p) => p.time === point?.time)) || storm.latest);
+
+      $('notice').hidden = active > 0;
+      $('notice').textContent = storm
+        ? '目前沒有活動中的颱風或熱帶性低氣壓，以下是最近一個的紀錄。'
+        : '目前沒有颱風或熱帶性低氣壓資料。';
+      $('detail').hidden = $('track').hidden = $('track-title').hidden = !storm;
+      fillStorms();
+      if (storm) {
+        fillTrack();
+        fillDetail();
+      }
+      draw();
+      if (storm?.id !== previous?.id || !previous) {
+        map.invalidateSize({ pan: false }); // 詳情出現後地圖大小會改變
+        fitStorm(false);
+      }
+      intro();
+      setStatus(active ? `${active} 個活動中` : '沒有活動中的颱風');
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('key').append(
+    ...STRENGTHS.map(({ name, color }) => {
+      const tag = el('span', name, 'strength');
+      tag.style.setProperty('--c', color);
+      return tag;
+    }),
+    ...RINGS.map(({ label, color }) => {
+      const tag = el('span', label, 'ring');
+      tag.style.setProperty('--c', `var(${color})`);
+      return tag;
+    }),
+    el('span', '預報路徑，外圈為 70% 機率範圍', 'line'),
+  );
+  fitStorm(false);
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('refresh').addEventListener('click', load);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

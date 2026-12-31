@@ -1,0 +1,119 @@
+/* 佈景主題：每個主題只定義基本顏色，其餘由 style.css 推算。新增主題時也要加進 theme.js 的清單 */
+/*
+  --sea 海面與頁面底色　--wave 海浪線條　--sky 總覽頁底色的下端
+  --land、--border 臺灣與縣市界線　--far、--far-border 周邊國家
+  --pick 地圖上選取的項目與颱風路徑　--deep 標記外框與淺色標記上的文字
+  --panel、--card 面板與卡片　--ink、--muted 文字　--on-ink 以 --ink 為底的按鈕文字
+  --accent 面板上選取的項目　--rising、--falling 漲潮與退潮　--gale、--storm 颱風 7 級與 10 級風暴風圈
+*/
+/* 預設主題，必須放在最前面 */
+:root, [data-theme="sky"] {
+  color-scheme: light;
+  --sea: #b4dcfa; --wave: #92c8f0; --sky: #e3f3ff;
+  --land: #ffffff; --border: #6f9fc6; --far: #dceefb; --far-border: #9cc2e0;
+  --pick: #0b2f57; --deep: #0b2f57;
+  --panel: #edf7ff; --card: #edf7ff;
+  --ink: #12355b; --muted: #47678a; --on-ink: #ffffff;
+  --accent: #0866c6; --error: #b3261e;
+  --rising: #0f7fc0; --falling: #c85f2a;
+  --gale: #946600; --storm: #c62828;
+}
+[data-theme="night"] {
+  color-scheme: dark;
+  --sea: #0f1c26; --wave: #243c4c; --sky: #1d3a4d;
+  --land: #35515f; --border: #7d97a3; --far: #253a46; --far-border: #4f6874;
+  --pick: #ffffff; --deep: #0a141b;
+  --panel: #14232d; --card: #162a36;
+  --ink: #eef3f6; --muted: #a3b5bf; --on-ink: #0a141b;
+  --accent: #7cc4ff; --error: #ff9b8f;
+  --rising: #8fd0ff; --falling: #ffb38a;
+  --gale: #ffeb3b; --storm: #e5484d;
+}
+[data-theme="contrast"] {
+  color-scheme: dark;
+  --sea: #000000; --wave: #2c2c2c; --sky: #000000;
+  --land: #3a3a3a; --border: #b8b8b8; --far: #1f1f1f; --far-border: #808080;
+  --pick: #ffffff; --deep: #000000;
+  --panel: #000000; --card: #0a0a0a;
+  --ink: #ffffff; --muted: #dadada; --on-ink: #000000;
+  --accent: #ffe100; --error: #ff9c8f;
+  --rising: #7fd4ff; --falling: #ffb060;
+  --gale: #ffeb3b; --storm: #e5484d;
+}
+[data-theme="blue"] {
+  color-scheme: dark;
+  --sea: #3d8fd1; --wave: #62a8df; --sky: #7db7e6;
+  --land: #e4f3fe; --border: #1a67b1; --far: #b3d8f3; --far-border: #5a9fd6;
+  --pick: #08294f; --deep: #08294f;
+  --panel: #1460ab; --card: #0f559e;
+  --ink: #ffffff; --muted: #cfe5f8; --on-ink: #08294f;
+  --accent: #ffffff; --error: #ffcbc2;
+  --rising: #8fe3ff; --falling: #ffb38a;
+  --gale: #ffeb3b; --storm: #e5484d;
+}
+[data-theme="mist"] {
+  color-scheme: light;
+  --sea: #cfe0ea; --wave: #b2ccdb; --sky: #eef4f7;
+  --land: #ffffff; --border: #8aa5b5; --far: #eaf1f5; --far-border: #b0c5d1;
+  --pick: #10273a; --deep: #10273a;
+  --panel: #ffffff; --card: #ffffff;
+  --ink: #1d3442; --muted: #536a78; --on-ink: #ffffff;
+  --accent: #0f6cbd; --error: #b3261e;
+  --rising: #1f8fc4; --falling: #d9692f;
+  --gale: #a87400; --storm: #c62828;
+}
+[data-theme="forest"] {
+  color-scheme: dark;
+  --sea: #3a857f; --wave: #5a9f98; --sky: #8fc3b0;
+  --land: #eaf3e0; --border: #3d7a55; --far: #bfdcc6; --far-border: #6aa58a;
+  --pick: #0b2a24; --deep: #0b2a24;
+  --panel: #1d5245; --card: #184a3e;
+  --ink: #ffffff; --muted: #cfe6da; --on-ink: #0b2a24;
+  --accent: #f0dc8c; --error: #ffc9bd;
+  --rising: #8fe8dc; --falling: #ffbf8f;
+  --gale: #ffeb3b; --storm: #e5484d;
+}
+[data-theme="sunset"] {
+  color-scheme: dark;
+  --sea: #c26a80; --wave: #d5899a; --sky: #f2b591;
+  --land: #fdeee0; --border: #a4506a; --far: #f3cdbd; --far-border: #cf8a8a;
+  --pick: #35122f; --deep: #35122f;
+  --panel: #5b2a57; --card: #522450;
+  --ink: #ffffff; --muted: #f0d3dd; --on-ink: #35122f;
+  --accent: #ffc68a; --error: #ffc4b5;
+  --rising: #a9dcff; --falling: #ffb38a;
+  --gale: #ffeb3b; --storm: #e5484d;
+}
+[data-theme="aurora"] {
+  color-scheme: dark;
+  --sea: #0c1030; --wave: #262c5e; --sky: #1d5a5c;
+  --land: #3d3f78; --border: #9a96d8; --far: #232650; --far-border: #5a5c9c;
+  --pick: #ffffff; --deep: #0a0c24;
+  --panel: #1b1a45; --card: #1d1c4a;
+  --ink: #f1f0ff; --muted: #b9b6e0; --on-ink: #0a0c24;
+  --accent: #6ff2c0; --error: #ffa3a8;
+  --rising: #6fe6e0; --falling: #ffb38a;
+  --gale: #ffeb3b; --storm: #e5484d;
+}
+[data-theme="sakura"] {
+  color-scheme: light;
+  --sea: #f5d9e1; --wave: #e8bccb; --sky: #fdf1f0;
+  --land: #fffafa; --border: #bd8497; --far: #fbeaee; --far-border: #d9afbc;
+  --pick: #43192b; --deep: #43192b;
+  --panel: #fffafb; --card: #fffafb;
+  --ink: #4a2233; --muted: #7f5566; --on-ink: #ffffff;
+  --accent: #bf2f68; --error: #b3261e;
+  --rising: #2f83b5; --falling: #c9622b;
+  --gale: #a87400; --storm: #c62828;
+}
+[data-theme="beach"] {
+  color-scheme: light;
+  --sea: #a5d8d6; --wave: #83c2c1; --sky: #f8ebcd;
+  --land: #fbf1da; --border: #ab8d5c; --far: #d3e6d5; --far-border: #8fb3a4;
+  --pick: #143c42; --deep: #143c42;
+  --panel: #fffaee; --card: #fffaee;
+  --ink: #2f3a36; --muted: #62675a; --on-ink: #ffffff;
+  --accent: #0b7379; --error: #b3261e;
+  --rising: #14828a; --falling: #c4622a;
+  --gale: #946600; --storm: #c62828;
+}

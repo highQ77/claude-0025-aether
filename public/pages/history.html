@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>歷史觀測｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<link rel="stylesheet" href="/css/page.css">
+<style>
+  .tiles { grid-column: 1 / -1; }
+  .tiles dl { grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); }
+  .tiles dd { font-size: 30px; font-weight: 300; line-height: 1.25; }
+  .temps { grid-column: 1 / -1; }
+  .daily, .monthly { grid-column: span 6; }
+  #temp-chart { height: 260px; }
+  @media (max-width: 1000px) { .daily, .monthly { grid-column: 1 / -1; } }
+</style>
+</head>
+<body>
+  <header class="glass">
+    <div class="title">
+      <a class="brand" href="/">微光氣象</a>
+      <h1>歷史觀測</h1>
+    </div>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history" aria-current="page">歷史</a>
+    </nav>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <label>測站 <select id="station"></select></label>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main>
+    <section class="card glass tiles">
+      <div class="head"><h2 id="name">近 30 天</h2><small id="period"></small></div>
+      <dl id="tiles"></dl>
+    </section>
+    <section class="card glass temps">
+      <div class="head">
+        <h2>每日氣溫 °C</h2>
+        <div class="keys">
+          <span><i style="--c:var(--falling)"></i>平均</span>
+          <span><i class="block" style="--c:color-mix(in srgb, var(--falling) 35%, transparent)"></i>最低到最高</span>
+          <span><i class="dash" style="--c:var(--ink)"></i>當月氣候平均</span>
+        </div>
+      </div>
+      <div class="chart" id="temp-chart"></div>
+    </section>
+    <section class="card glass daily">
+      <div class="head"><h2>每日雨量 mm</h2></div>
+      <div class="chart" id="rain-chart"></div>
+    </section>
+    <section class="card glass monthly">
+      <div class="head">
+        <h2 id="year">每月雨量 mm</h2>
+        <div class="keys">
+          <span><i class="block" style="--c:var(--rising)"></i>今年</span>
+          <span><i style="--c:var(--ink)"></i>氣候平均</span>
+        </div>
+      </div>
+      <div class="chart" id="month-chart"></div>
+    </section>
+    <section class="card glass tiles">
+      <details class="tables"><summary>以表格查看每日資料</summary><div><table id="table"></table></div></details>
+      <small id="note"></small>
+    </section>
+  </main>
+
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { DAY, clock, dateOf, dayStart, fetchRecords, shortDate, today } from '/js/common.js';
+  import { closest, drawChart, fillTable, onResize } from '/js/ui/chart.js';
+
+  const DAYS = 30;
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let id = localStorage.getItem('station') ?? '466920';
+  let data;
+
+  // 雨量的 T 代表微量（不到 0.1 毫米）；X 與空白代表沒有資料
+  const rainOf = (text) => (text === 'T' ? 0 : text !== '' && Number(text) >= 0 ? Number(text) : null);
+  const number = (text) => (text !== '' && Number(text) > -90 ? Number(text) : null);
+  const average = (list) => (list.length ? list.reduce((sum, v) => sum + v, 0) / list.length : null);
+  const fixed = (value, unit) => (value === null ? '–' : `${value.toFixed(1)}${unit}`);
+
+  async function fetchHistory(station) {
+    const from = dateOf(Date.now() - DAYS * DAY);
+    const [hourly, rain, climate] = await Promise.all([
+      fetchRecords('C-B0024-001', { StationID: station, timeFrom: `${from}T00:00:00`, timeTo: `${today()}T00:00:00` }),
+      fetchRecords('C-B0025-001', { StationID: station }),
+      fetchRecords('C-B0027-001', { StationID: station }).catch((err) => {
+        console.warn(`氣候平均載入失敗：${err.message}`);
+        return null;
+      }),
+    ]);
+    const temps = hourly.location[0]?.stationObsStatistics.AirTemperature.daily ?? [];
+    const rains = new Map(rain.location[0]?.stationObsTimes.stationObsTime.map((t) => [t.Date, rainOf(t.weatherElements.Precipitation)]));
+    const normal = climate?.data.surfaceObs.location[0]?.stationObsStatistics;
+    return {
+      days: temps.filter((t) => t.Date < today()).toSorted((a, b) => a.Date.localeCompare(b.Date)).map((t) => ({
+        date: t.Date, time: dayStart(t.Date) + DAY / 2,
+        high: number(t.Maximum), low: number(t.Minimum), mean: number(t.Mean), rain: rains.get(t.Date) ?? null,
+      })),
+      months: (rain.location[0]?.stationObsStatistics.Precipitation.monthly ?? [])
+        .toSorted((a, b) => a.YearMonth.localeCompare(b.YearMonth)).slice(-12)
+        .map((m) => ({ year: m.YearMonth.slice(0, 4), month: Number(m.YearMonth.slice(5)), total: rainOf(m.Total) })),
+      normalTemp: new Map(normal?.AirTemperature.monthly.map((m) => [Number(m.Month), Number(m.Mean)])),
+      normalRain: new Map(normal?.Precipitation.monthly.map((m) => [Number(m.Month), Number(m.Accumulation)])),
+      years: normal && `${normal.AirTemperature.StationStartYear}–${normal.AirTemperature.StationEndYear}`,
+      climateFailed: !climate,
+    };
+  }
+
+  const monthOf = (day) => Number(day.date.slice(5, 7));
+
+  function showTiles() {
+    const { days, normalTemp, years, climateFailed } = data;
+    const valid = (key) => days.filter((d) => d[key] !== null);
+    const hottest = valid('high').reduce((a, b) => (b.high > a.high ? b : a), valid('high')[0]);
+    const coldest = valid('low').reduce((a, b) => (b.low < a.low ? b : a), valid('low')[0]);
+    const mean = average(valid('mean').map((d) => d.mean));
+    const wet = valid('rain');
+    const tiles = [
+      ['平均氣溫', fixed(mean, '°'), ''],
+      ['最高溫', fixed(hottest?.high ?? null, '°'), hottest ? shortDate(hottest.date) : ''],
+      ['最低溫', fixed(coldest?.low ?? null, '°'), coldest ? shortDate(coldest.date) : ''],
+      ['累積雨量', wet.length ? fixed(wet.reduce((sum, d) => sum + d.rain, 0), ' mm') : '–', wet.length ? `${wet.filter((d) => d.rain >= 0.1).length} 天有雨` : '沒有雨量資料'],
+    ];
+    // 每天與該月的氣候平均相比，跨月時才不會失準
+    if (normalTemp.size && mean !== null) {
+      const difference = average(valid('mean').map((d) => d.mean - normalTemp.get(monthOf(d))));
+      tiles.splice(1, 0, ['與氣候平均相比', `${difference > 0 ? '+' : difference < 0 ? '−' : ''}${Math.abs(difference).toFixed(1)}°`, difference > 0 ? '比平均溫暖' : '比平均寒冷']);
+    }
+    $('tiles').replaceChildren(...tiles.map(([term, value, note]) => {
+      const box = el('div', '');
+      box.append(el('dt', term), el('dd', value), el('small', note));
+      return box;
+    }));
+    $('period').textContent = days.length ? `${shortDate(days[0].date)} 至 ${shortDate(days.at(-1).date)}，不含今天` : '';
+    $('note').textContent = `資料：中央氣象署。${years ? `氣候平均為 ${years} 年。` : climateFailed ? '氣候平均載入失敗，請按「更新」再試。' : '這個測站沒有氣候平均資料。'}微量雨（不到 0.1 mm）以 0 計。`;
+  }
+
+  function drawCharts() {
+    if (!data) return;
+    const { days, months, normalTemp, normalRain } = data;
+    const empty = !days.length;
+    const start = empty ? 0 : dayStart(days[0].date);
+    const end = empty ? 1 : dayStart(days.at(-1).date) + DAY;
+    const ticks = days.filter((_, i) => i % 3 === 0).map((d) => [d.time, shortDate(d.date)]);
+    const read = (text) => (x) => {
+      const day = closest(days, x, (d) => d.time);
+      return day && { x: day.time, text: `${shortDate(day.date)}　${text(day)}` };
+    };
+    drawChart($('temp-chart'), {
+      start, end, ticks, label: '近 30 天每日最高、最低與平均氣溫，詳細數值見下方表格',
+      band: { color: 'var(--falling)', points: days.filter((d) => d.low !== null && d.high !== null).map((d) => [d.time, d.low, d.high]) },
+      lines: [
+        { color: 'var(--ink)', dashed: true, points: normalTemp.size ? days.map((d) => [d.time, normalTemp.get(monthOf(d))]) : [] },
+        { color: 'var(--falling)', points: days.map((d) => [d.time, d.mean]) },
+      ],
+      read: read((d) => `最高 ${fixed(d.high, '°')}　平均 ${fixed(d.mean, '°')}　最低 ${fixed(d.low, '°')}`),
+    });
+    drawChart($('rain-chart'), {
+      start, end, ticks, range: [0, 10], label: '近 30 天每日雨量，詳細數值見下方表格',
+      bars: days.map((d) => ({ from: d.time - DAY / 2, to: d.time + DAY / 2, value: d.rain, color: 'var(--rising)' })),
+      read: read((d) => (d.rain === null ? '沒有資料' : fixed(d.rain, ' mm'))),
+    });
+    $('year').textContent = `${months.at(-1)?.year ?? ''} 年每月雨量 mm`;
+    const current = months.at(-1)?.month === Number(today().slice(5, 7)) ? months.length - 1 : -1;
+    drawChart($('month-chart'), {
+      start: 0, end: months.length || 1, range: [0, 10],
+      ticks: months.map((m, i) => [i + 0.5, `${m.month}月`]),
+      label: `每月雨量與氣候平均：${months.map((m) => `${m.month} 月 ${fixed(m.total, ' 毫米')}`).join('，')}`,
+      bars: months.map((m, i) => ({ from: i + 0.12, to: i + 0.88, value: m.total, color: 'var(--rising)' })),
+      levels: normalRain.size ? months.map((m, i) => ({ from: i + 0.06, to: i + 0.94, value: normalRain.get(m.month) })) : [],
+      read(x) {
+        const i = Math.max(0, Math.min(months.length - 1, Math.floor(x)));
+        const m = months[i];
+        return m && { x: i + 0.5, text: `${m.month} 月${i === current ? '（到昨天）' : ''}　${fixed(m.total, ' mm')}${normalRain.size ? `　氣候平均 ${fixed(normalRain.get(m.month), ' mm')}` : ''}` };
+      },
+    });
+    fillTable($('table'), ['日期', '最高溫', '平均', '最低溫', '雨量'], days.toReversed().map((d) => [
+      shortDate(d.date), fixed(d.high, '°'), fixed(d.mean, '°'), fixed(d.low, '°'), fixed(d.rain, ' mm')]));
+  }
+
+  let request = 0;
+  async function load() {
+    const mine = ++request;
+    $('refresh').disabled = true;
+    setStatus('載入中…');
+    try {
+      if (!$('station').length) {
+        const { location } = await fetchRecords('C-B0024-001');
+        const list = location.map(({ station }) => station).sort((a, b) => a.StationID.localeCompare(b.StationID));
+        if (!list.some((s) => s.StationID === id)) id = list[0].StationID;
+        $('station').append(...list.map((s) => new Option(s.StationName, s.StationID)));
+        $('station').value = id;
+      }
+      const result = await fetchHistory(id);
+      if (mine !== request) return;
+      data = result;
+      $('name').textContent = `${$('station').selectedOptions[0].text}測站，近 30 天`;
+      showTiles();
+      drawCharts();
+      setStatus(`更新於 ${clock(Date.now())}`);
+    } catch (err) {
+      if (mine === request) setStatus('載入失敗：' + err.message, true);
+    } finally {
+      if (mine === request) $('refresh').disabled = false;
+    }
+  }
+
+  $('station').addEventListener('change', () => {
+    id = $('station').value;
+    localStorage.setItem('station', id);
+    load();
+  });
+  onResize($('temp-chart'), drawCharts);
+  $('refresh').addEventListener('click', load);
+  load();
+</script>
+</body>
+</html>

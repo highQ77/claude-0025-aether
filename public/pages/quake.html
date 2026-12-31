@@ -1,0 +1,402 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣地震報告｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .tabs .alert { box-shadow: inset 0 0 0 2px var(--accent); color: var(--ink); font-weight: 600; }
+  .kinds { margin: 16px 0 4px; }
+  .kinds button { flex: 1; font-size: 14px; }
+  .level { display: inline-block; min-width: 40px; padding: 0 7px; border-radius: 11px; font-size: 13px; font-weight: 600; line-height: 22px; text-align: center; }
+  td.mag { padding-right: 16px; font-size: 17px; }
+  th.mag { padding-right: 16px; }
+
+  .key { position: absolute; left: 16px; bottom: 16px; display: flex; align-items: center; gap: 3px; padding: 6px 12px; border-radius: var(--radius); font-size: 12px; }
+  .key b { margin-right: 6px; font-weight: 400; color: var(--muted); }
+  .key span { min-width: 26px; padding: 0 4px; border-radius: 3px; line-height: 20px; text-align: center; font-weight: 600; }
+  .station .badge { min-width: 22px; padding: 0 5px; text-align: center; }
+
+  .detail { grid-area: detail; padding: 16px 24px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: start; justify-content: space-between; gap: 10px 32px; }
+  .detail h2 { font-size: 20px; line-height: 1.3; }
+  .detail p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .facts { display: flex; gap: 28px; margin: 0; }
+  .facts dt { color: var(--muted); font-size: 13px; }
+  .facts dd { margin: 0; font-size: 24px; font-weight: 300; line-height: 1.3; font-variant-numeric: tabular-nums; }
+  .facts small { font-size: 14px; }
+  #counties { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; }
+  #counties li { display: flex; align-items: center; gap: 6px; }
+
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 50dvh "detail" auto "panel" auto / minmax(0, 1fr); }
+    .detail { padding: 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .key { left: 10px; bottom: 28px; padding: 5px 8px; gap: 2px; }
+    .key span { min-width: 22px; padding: 0 2px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake" aria-current="page">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>台灣地震報告</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="key" id="key"><b>震度</b></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="地震詳情" hidden>
+    <div class="detail-head">
+      <div>
+        <h2 id="place"></h2>
+        <p id="when"></p>
+        <p id="relative"></p>
+      </div>
+      <dl class="facts">
+        <div><dt>芮氏規模</dt><dd id="magnitude"></dd></div>
+        <div><dt>深度</dt><dd><span id="depth"></span> <small>公里</small></dd></div>
+        <div><dt>最大震度</dt><dd id="intensity"></dd></div>
+      </dl>
+    </div>
+    <ul id="counties" aria-label="各縣市最大震度"></ul>
+    <p>此為震後報告，不是即時警報。<a id="report" target="_blank" rel="noopener">查看氣象署完整報告</a></p>
+  </section>
+
+  <aside class="panel" aria-label="地震清單">
+    <div class="tabs" role="navigation" aria-label="地震與海嘯"><a href="/quake" aria-current="page">地震報告</a><a href="/tsunami" id="tsunami">海嘯資訊</a></div>
+    <div class="extremes">
+      <button id="latest" disabled><span>最近一次</span><span class="value">–</span><span class="where">載入中</span></button>
+      <button id="largest" disabled><span>規模最大</span><span class="value">–</span><span class="where">載入中</span></button>
+    </div>
+    <div class="views kinds" id="kinds" role="group" aria-label="地震類型">
+      <button data-kind="" aria-pressed="true">全部</button>
+      <button data-kind="顯著有感" aria-pressed="false">顯著有感</button>
+      <button data-kind="小區域" aria-pressed="false">小區域</button>
+    </div>
+    <div class="list">
+      <table>
+        <thead><tr><th>震央與時間</th><th class="num mag">規模</th><th class="num">震度</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { cssColor, el } from '/js/sources/stations.js';
+  import { LEVELS, fetchQuakes } from '/js/sources/quakes.js';
+  import { STATES, activeEvent, fetchTsunamis, stateOf } from '/js/sources/tsunamis.js';
+  import { createBaseMap, fitHome, flyHome, reducedMotion, viewPadding } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { countTo, enter, intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 5 * 60 * 1000;
+
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let quakes = []; // 由新到舊
+  let kind = '';
+  let current;
+  const visible = () => quakes.filter((q) => !kind || q.kind === kind);
+
+  function levelTag(level, className = 'level') {
+    const { name, bg, ink } = LEVELS[level];
+    const tag = el('span', className === 'level' && !/[弱強]/.test(name) ? `${name}級` : name, className);
+    tag.style.background = bg;
+    tag.style.color = ink;
+    return tag;
+  }
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '地震');
+  const epicenters = L.layerGroup().addTo(map);
+  const stationLayer = L.layerGroup().addTo(map);
+
+  function drawEpicenters() {
+    epicenters.clearLayers();
+    // 規模大的先畫，小的疊在上面才點得到
+    for (const q of visible().toSorted((a, b) => b.magnitude - a.magnitude)) {
+      const active = q.id === current?.id;
+      const circle = L.circleMarker(q.latLng, {
+        radius: Math.max(5, 5 + (q.magnitude - 3) * 6),
+        color: cssColor(active ? '--pick' : '--deep'),
+        weight: active ? 4 : 1,
+        fillColor: LEVELS[q.level].bg,
+        fillOpacity: active ? 1 : 0.75,
+      })
+        .bindTooltip(el('span', `規模 ${q.magnitude.toFixed(1)}，${q.time.slice(5, 16)}`), { direction: 'top' })
+        .on('click', () => select(q))
+        .addTo(epicenters);
+      if (active) circle.bringToFront();
+    }
+  }
+
+  document.addEventListener('themechange', drawEpicenters);
+
+  const rippleLayer = L.layerGroup().addTo(map);
+  function drawRipple() {
+    rippleLayer.clearLayers();
+    const rings = el('div', '');
+    rings.append(el('i', ''), el('i', ''));
+    L.marker(current.latLng, {
+      icon: L.divIcon({ className: 'ripple', html: rings, iconSize: [150, 150] }), interactive: false, keyboard: false,
+    }).addTo(rippleLayer);
+  }
+
+  // 各測站震度：震度大的優先顯示數字，會重疊的縮成圓點
+  function drawStations() {
+    stationLayer.clearLayers();
+    if (!current) return;
+    const placed = [map.project(current.latLng)]; // 避免蓋住震央
+    for (const s of current.stations) {
+      const p = map.project(s.latLng);
+      const fits = placed.every((q) => Math.abs(p.x - q.x) > 28 || Math.abs(p.y - q.y) > 24);
+      if (fits) placed.push(p);
+      const mark = levelTag(s.level, fits ? 'badge' : 'dot');
+      if (!fits) mark.textContent = '';
+      L.marker(s.latLng, {
+        icon: L.divIcon({ className: 'station', html: mark, iconSize: fits ? [26, 22] : [16, 16] }),
+        zIndexOffset: fits ? 1000 : 0,
+        keyboard: false,
+      })
+        .bindTooltip(el('span', `${s.name} 震度 ${LEVELS[s.level].name}，距震央 ${Math.round(s.distance)} 公里`), { direction: 'top', offset: [0, -8] })
+        .addTo(stationLayer);
+    }
+  }
+
+  function quakeTip(q) {
+    const box = el('div', '');
+    box.append(
+      el('strong', `規模 ${q.magnitude.toFixed(1)}，深度 ${q.depth} 公里`),
+      el('div', q.place), el('div', q.time.slice(5, 16)),
+    );
+    return box;
+  }
+
+  function stationTip(s) {
+    const box = el('div', '');
+    box.append(el('strong', `${s.name} 震度 ${LEVELS[s.level].name}`), el('div', `距震央 ${Math.round(s.distance)} 公里`));
+    return box;
+  }
+
+  const KM = 1 / 11.13; // 3D 場景中 1 公里的長度，與水平方向同比例
+  const views = createViews({
+    source: '地震：中央氣象署',
+    setStatus,
+    reset2D: () => flyHome(map),
+    options: {
+      seeThrough: true,
+      elevation: 24,
+      onPick(id) {
+        const q = quakes.find((item) => item.id === id);
+        if (q) select(q);
+      },
+    },
+    content() {
+      const list = visible();
+      const deepest = Math.max(50, ...list.map((q) => q.depth));
+      const levels = [];
+      for (let km = 0; km < deepest + 50; km += 50) levels.push({ y: -km * KM, label: km ? `${km} km` : '地表' });
+      return {
+        note: '球為震源，深度與地圖同比例，越大規模越大；地面柱高為選取地震的各站震度。',
+        selected: current?.id,
+        balls: list.map((q) => ({
+          id: q.id, latLng: q.latLng, y: -q.depth * KM, radius: Math.max(0.14, 0.16 + (q.magnitude - 3) * 0.13),
+          color: LEVELS[q.level].bg, tip: () => quakeTip(q),
+        })),
+        barWidth: 0.2,
+        bars: (current?.stations ?? []).map((s, i) => ({
+          id: `station${i}`, latLng: s.latLng, height: (s.level + 1) * 0.3, color: LEVELS[s.level].bg,
+          tip: () => stationTip(s),
+        })),
+        depths: { bounds: [[21.6, 119.4], [25.6, 122.8]], levels },
+      };
+    },
+  });
+
+  // ---- 詳情與清單 ----
+  function select(q, fly = false) {
+    const changed = q.id !== current?.id;
+    current = q;
+    showDetail();
+    drawEpicenters();
+    drawStations();
+    markSelected();
+    views.update();
+    if (changed) {
+      drawRipple();
+      enter($('detail'));
+    }
+    if (!fly) return;
+    views.focus(q.id, q.place);
+    map.flyToBounds(L.latLngBounds([q.latLng, ...q.stations.map((s) => s.latLng)]), {
+      ...viewPadding(map, 40, 70, 40, 60), maxZoom: 10,
+      duration: 0.9, animate: !reducedMotion.matches,
+    });
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+  }
+
+  function showDetail() {
+    const q = current;
+    $('detail').hidden = false;
+    $('place').textContent = q.place;
+    $('when').textContent = `${q.time}，${q.kind}地震`;
+    $('relative').textContent = `震央在${q.relative}`;
+    $('magnitude').textContent = q.magnitude.toFixed(1);
+    $('depth').textContent = q.depth;
+    $('intensity').replaceChildren(LEVELS[q.level].name);
+    $('counties').replaceChildren(...q.counties.map((c) => {
+      const item = el('li', '');
+      item.append(levelTag(c.level), c.name);
+      return item;
+    }));
+    $('report').hidden = !q.web;
+    if (q.web) $('report').href = q.web;
+  }
+
+  function markSelected() {
+    for (const row of $('rows').rows) row.setAttribute('aria-selected', row.dataset.id === current?.id);
+  }
+
+  function fillList() {
+    $('rows').replaceChildren(...visible().map((q) => {
+      const button = el('button', q.place);
+      button.append(el('small', q.time.slice(5, 16)));
+      const name = el('td', '');
+      name.append(button);
+      const level = el('td', '', 'num');
+      level.append(levelTag(q.level));
+      const row = el('tr', '');
+      row.dataset.id = q.id;
+      row.append(name, el('td', q.magnitude.toFixed(1), 'num mag'), level);
+      row.addEventListener('click', () => select(q, true)); // 按鈕的點擊也會傳到這裡
+      return row;
+    }));
+    markSelected();
+  }
+
+  function fillExtreme(id, q) {
+    const button = $(id);
+    button.disabled = false;
+    countTo(button.querySelector('.value'), q.magnitude.toFixed(1));
+    button.querySelector('.where').textContent = `${q.time.slice(5, 10)} ${q.place}`;
+    button.onclick = () => select(q, true);
+  }
+
+  // 依目前類型重畫；選取的地震不在清單內時，改選最近一次
+  function show() {
+    for (const button of $('kinds').children) {
+      button.setAttribute('aria-pressed', button.dataset.kind === kind);
+    }
+    const list = visible();
+    if (!list.length) return;
+    fillExtreme('latest', list[0]);
+    fillExtreme('largest', list.reduce((max, q) => (q.magnitude > max.magnitude ? q : max)));
+    fillList();
+    select(list.find((q) => q.id === current?.id) ?? list[0]);
+  }
+
+  // 有海嘯消息或警報時，在分頁上提示；失敗也要看得出來
+  async function checkTsunami() {
+    let text = '海嘯資訊';
+    try {
+      const event = activeEvent(await fetchTsunamis());
+      if (event) text = `海嘯${STATES[stateOf(event)].name}`;
+    } catch (err) {
+      console.warn(`海嘯資訊載入失敗：${err.message}`);
+      text = '海嘯（未載入）';
+    }
+    $('tsunami').textContent = text;
+    $('tsunami').classList.toggle('alert', text.endsWith('中'));
+  }
+
+  async function load() {
+    checkTsunami();
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      const next = await fetchQuakes();
+      if (!next.length) throw new Error('目前沒有地震報告');
+      quakes = next;
+      const firstLoad = $('detail').hidden;
+      show();
+      if (firstLoad) fitHome(map); // 詳情出現後地圖變矮，需要重新置中
+      intro();
+      setStatus(`最近 ${quakes.length} 筆，${quakes.at(-1).time.slice(5, 10)} 至 ${quakes[0].time.slice(5, 10)}`);
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('key').append(...LEVELS.map((_, i) => levelTag(i, 'step')));
+  for (const button of $('kinds').children) {
+    button.addEventListener('click', () => {
+      kind = button.dataset.kind;
+      show();
+      enter(document.querySelector('.panel'));
+    });
+  }
+  map.on('settled', drawStations);
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('refresh').addEventListener('click', load);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

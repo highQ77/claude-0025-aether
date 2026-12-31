@@ -1,0 +1,485 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>台灣潮汐預報｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .filters { display: grid; grid-template-columns: 1fr 118px; gap: 8px; }
+  .filters select { width: 100%; min-width: 0; }
+  td.next { color: var(--muted); font-size: 14px; white-space: nowrap; }
+  td.next b { color: var(--ink); font-weight: 400; }
+
+  .arrow { display: inline-grid; place-items: center; flex: none; border-radius: 50%; color: var(--deep); }
+  .arrow::after { content: "↑"; font: 700 12px/1 system-ui, sans-serif; }
+  .arrow.falling::after { content: "↓"; }
+  .arrow.rising { background: var(--rising); }
+  .arrow.falling { background: var(--falling); }
+  .arrow.ended { background: var(--muted); }
+  .arrow.ended::after { content: ""; }
+  .station .arrow { width: 18px; height: 18px; box-shadow: 0 0 0 1.5px var(--deep); transition: transform .15s; }
+  .small .station .arrow { width: 11px; height: 11px; }
+  .small .station .arrow::after { content: ""; }
+  .station.selected { z-index: 9000 !important; }
+  .station.selected .arrow { width: 20px; height: 20px; box-shadow: 0 0 0 2px var(--deep), 0 0 0 5px var(--accent); }
+  .key { position: absolute; left: 16px; bottom: 16px; display: flex; gap: 16px; padding: 6px 12px; border-radius: var(--radius); font-size: 13px; }
+  .key span { display: flex; align-items: center; gap: 6px; }
+  .key .arrow { width: 16px; height: 16px; }
+
+  .detail { grid-area: detail; padding: 16px 24px 14px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 24px; }
+  .detail h2 { font-size: 20px; line-height: 1.3; }
+  .detail p { margin: 2px 0 0; color: var(--muted); font-size: 14px; }
+  .days { display: flex; gap: 6px; }
+  .days button { min-width: 40px; padding: 0; }
+  #chart { height: 210px; margin-top: 6px; touch-action: pan-y; }
+  #chart svg { display: block; overflow: visible; }
+  #chart text { fill: var(--muted); font: 12px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+  #chart .value { fill: var(--ink); font-size: 14px; font-weight: 600; }
+  #chart .grid { stroke: var(--line); }
+  #chart .mean { stroke: var(--thumb); stroke-dasharray: 3 4; }
+  #chart .water { fill: var(--hover); }
+  #chart .curve { fill: none; stroke: var(--rising); stroke-width: 2; }
+  #chart .point { fill: var(--panel); stroke: var(--rising); stroke-width: 2; }
+  #chart .now { stroke: var(--accent); }
+  #chart .now-dot { fill: var(--accent); }
+  #chart .now-ring { fill: none; stroke: var(--accent); transform-box: fill-box; transform-origin: center; animation: now 2.2s ease-out infinite; }
+  @keyframes now { from { scale: 1; opacity: .9; } to { scale: 3.6; opacity: 0; } }
+  .animated .curve { animation: draw .9s ease-out; }
+  .animated .water { animation: fade .8s .25s backwards; }
+  .animated .point, .animated .value { animation: fade .4s .55s backwards; }
+  #chart .now-text { fill: var(--accent); }
+  #chart .cursor { stroke: var(--ink); }
+  .note { font-size: 13px !important; }
+
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 44dvh "detail" auto "panel" auto / minmax(0, 1fr); }
+    .detail { padding: 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    .days { width: 100%; }
+    .days select { flex: 1; }
+    .key { left: 10px; bottom: 28px; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide" aria-current="page">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>台灣潮汐預報</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="key">
+      <span><i class="arrow rising"></i>漲潮中</span>
+      <span><i class="arrow falling"></i>退潮中</span>
+    </div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="地點潮汐" hidden>
+    <div class="detail-head">
+      <div>
+        <h2 id="name"></h2>
+        <p id="summary"></p>
+      </div>
+      <div class="days">
+        <button id="prev" aria-label="前一天">←</button>
+        <select id="day" aria-label="日期"></select>
+        <button id="next" aria-label="後一天">→</button>
+      </div>
+    </div>
+    <div id="chart"></div>
+    <p class="note">潮高單位為公分，以當地平均海平面為 0。乾滿潮為預報值，中間曲線為推估，請勿用於航行。</p>
+  </section>
+
+  <aside class="panel" aria-label="地點清單">
+    <div class="filters">
+      <input id="search" type="search" placeholder="搜尋地點" aria-label="搜尋地點" autocomplete="off">
+      <select id="type" aria-label="地點類型"><option value="">全部類型</option></select>
+    </div>
+    <div class="list">
+      <table>
+        <thead><tr><th>地點（由北到南）</th><th class="num">下次乾滿潮</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden>找不到符合的地點</p>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { DAY, HOUR, clock, dayStart, shortDate, today } from '/js/common.js';
+  import { TOWN, describeNext, fetchTides, heightAt, nextEvent, signed, stateOf } from '/js/sources/tides.js';
+  import { createBaseMap, fitHome, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { intro } from '/js/ui/effects.js';
+
+  const DEFAULT_NAME = '基隆市中正區';
+
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  const weekday = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', weekday: 'short' });
+
+  let places = [];
+  let current;
+  let chartWidth; // 目前圖表的寬度，改變時才需要重畫
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '潮汐');
+  const layer = L.layerGroup().addTo(map);
+  const markers = new Map();
+
+  function drawMarkers() {
+    layer.clearLayers();
+    markers.clear();
+    for (const place of places) {
+      const marker = L.marker(place.latLng, {
+        icon: L.divIcon({
+          className: 'station', html: el('i', '', `arrow ${stateOf(place)}`), iconSize: [24, 24],
+        }),
+        keyboard: false, // 鍵盤與報讀使用者可改用側邊清單
+      })
+        .bindTooltip(el('span', place.name), { direction: 'top', offset: [0, -10] })
+        .on('click', () => select(place))
+        .addTo(layer);
+      markers.set(place.id, marker);
+    }
+    markCurrent();
+  }
+
+  function markCurrent() {
+    for (const [id, marker] of markers) {
+      marker.getElement()?.classList.toggle('selected', id === current?.id);
+    }
+    for (const row of $('rows').rows) {
+      row.setAttribute('aria-selected', row.dataset.id === current?.id);
+    }
+  }
+
+  const sizeMarkers = () => $('map').classList.toggle('small', map.getZoom() < 9);
+
+  // 今日最高滿潮與最低乾潮的差距（公分）
+  function rangeToday(place) {
+    const start = dayStart(today());
+    const heights = place.events.filter((e) => e.time >= start && e.time < start + DAY).map((e) => e.height);
+    return heights.length > 1 ? Math.max(...heights) - Math.min(...heights) : null;
+  }
+
+  function tip(place) {
+    const box = el('div', '');
+    const range = rangeToday(place);
+    const next = nextEvent(place);
+    box.append(el('strong', place.name), el('div', range === null ? '今日沒有潮差資料' : `今日潮差 ${range} 公分`));
+    if (next) box.append(el('div', `下次${next.tide} ${describeNext(next)}`));
+    return box;
+  }
+
+  const TIDE_COLORS = { rising: '#8fe3ff', falling: '#ffb38a', ended: '#cfe5f8' };
+  const views = createViews({
+    source: '潮汐：中央氣象署',
+    setStatus,
+    reset2D: () => flyHome(map),
+    options: { onPick: (id) => select(places.find((place) => place.id === id)) },
+    content: () => ({
+      note: '柱高代表今日潮差（最高滿潮減最低乾潮）。',
+      selected: current?.id,
+      barBase: 0,
+      bars: places.map((place) => ({
+        id: place.id, latLng: place.latLng, height: 0.3 + (rangeToday(place) ?? 0) * 0.011,
+        color: TIDE_COLORS[stateOf(place)], tip: () => tip(place),
+      })),
+    }),
+  });
+
+  // ---- 清單 ----
+  function fillList() {
+    $('rows').replaceChildren(...places.map((place) => {
+      const button = el('button', place.name);
+      button.append(el('small', place.type));
+      const name = el('td', '');
+      name.append(button);
+      const next = nextEvent(place);
+      const cell = el('td', '', 'num next');
+      if (next) cell.append(`${next.tide} `, el('b', describeNext(next)));
+      const row = el('tr', '');
+      row.dataset.id = place.id;
+      row.dataset.type = place.type;
+      row.append(name, cell);
+      row.addEventListener('click', () => select(place, true));
+      return row;
+    }));
+    markCurrent();
+    filterList();
+  }
+
+  function filterList() {
+    const keyword = $('search').value.trim().replaceAll('台', '臺');
+    const type = $('type').value;
+    let visible = 0;
+    for (const row of $('rows').rows) {
+      row.hidden = !(row.cells[0].textContent.replaceAll('台', '臺').includes(keyword)
+        && (!type || row.dataset.type === type));
+      if (!row.hidden) visible++;
+    }
+    $('empty').hidden = visible > 0 || !places.length;
+  }
+
+  // ---- 單一地點 ----
+  function select(place, fly = false) {
+    current = place;
+    localStorage.setItem('tidePlace', place.id);
+    markCurrent();
+    showPlace();
+    views.update();
+    if (!fly) return;
+    views.focus(place.id, place.name);
+    flyToPoint(map, place.latLng);
+    // 手機版的地圖與圖表在清單上方，選取後捲回去
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+  }
+
+  function showPlace() {
+    const kept = $('day').value; // 換地點時保留正在看的日期
+    $('detail').hidden = false;
+    $('name').textContent = current.type === TOWN ? current.name : `${current.name}（${current.type}）`;
+    $('day').replaceChildren(...current.days.map(({ date }) => {
+      const label = `${shortDate(date)}（${weekday.format(dayStart(date)).replace('週', '')}）`;
+      return new Option(date === today() ? `今天 ${label}` : label, date);
+    }));
+    const dates = current.days.map((day) => day.date);
+    $('day').value = [kept, today()].find((date) => dates.includes(date)) ?? dates[0];
+    showDay();
+  }
+
+  function showDay() {
+    const i = $('day').selectedIndex;
+    const { lunar, range } = current.days[i];
+    const [, month, day] = lunar.split('-').map(Number);
+    $('summary').textContent = `農曆 ${month} 月 ${day} 日，潮差${range}`;
+    $('prev').disabled = i === 0;
+    $('next').disabled = i === current.days.length - 1;
+    drawChart(true);
+  }
+
+  function stepDay(step) {
+    $('day').selectedIndex += step;
+    showDay();
+  }
+
+  function svg(tag, attrs, text) {
+    const node = document.createElementNS('http://www.w3.org/2000/svg', tag);
+    for (const [key, value] of Object.entries(attrs)) node.setAttribute(key, value);
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  // animated：曲線由左到右畫出；調整視窗大小或定時更新時不播放
+  function drawChart(animated) {
+    const box = $('chart');
+    const width = box.clientWidth;
+    const height = box.clientHeight;
+    if (!current || !width) return;
+    chartWidth = width;
+    box.classList.toggle('animated', animated === true);
+    const { events } = current;
+    const start = dayStart($('day').value);
+    const left = 40;
+    const right = 14;
+    const top = 40;
+    const bottom = 54;
+    // 縱軸取整個月的範圍，換日期時才能直接比較大小潮
+    const heights = events.map((e) => e.height);
+    const low = Math.min(...heights, 0);
+    const high = Math.max(...heights, 0);
+    const x = (time) => left + ((time - start) / DAY) * (width - left - right);
+    const y = (cm) => top + ((high - cm) / (high - low || 1)) * (height - top - bottom);
+
+    const dayEvents = events.filter((e) => e.time >= start && e.time < start + DAY);
+    const label = dayEvents.map((e) => `${clock(e.time)} ${e.tide} ${e.height} 公分`).join('，');
+    const root = svg('svg', { width, height, role: 'img', 'aria-label': `潮汐：${label}` });
+
+    const floor = height - 24;
+    const stepHours = width < 520 ? 6 : 3;
+    for (let hour = 0; hour <= 24; hour += stepHours) {
+      const px = x(start + hour * HOUR);
+      root.append(
+        svg('line', { class: 'grid', x1: px, x2: px, y1: top - 16, y2: floor }),
+        svg('text', { x: px, y: height - 6, 'text-anchor': 'middle' }, String(hour).padStart(2, '0')),
+      );
+    }
+
+    const points = [];
+    const add = (time) => {
+      const cm = heightAt(events, time);
+      if (cm !== null) points.push([x(time), y(cm)]);
+    };
+    const times = dayEvents.map((e) => e.time);
+    for (let time = start; time <= start + DAY; time += HOUR / 6) times.push(time);
+    times.sort((a, b) => a - b).forEach(add);
+    if (points.length > 1) {
+      const line = points.map(([px, py]) => `${px.toFixed(1)},${py.toFixed(1)}`).join('L');
+      root.append(
+        svg('path', { class: 'water', d: `M${line}L${points.at(-1)[0]},${floor}L${points[0][0]},${floor}Z` }),
+        svg('path', { class: 'curve', d: `M${line}`, pathLength: 1 }),
+      );
+    }
+    root.append(
+      svg('line', { class: 'mean', x1: left, x2: width - right, y1: y(0), y2: y(0) }),
+      svg('text', { x: left - 8, y: y(0) + 4, 'text-anchor': 'end' }, '0'),
+    );
+
+    for (const e of dayEvents) {
+      const px = x(e.time);
+      const py = y(e.height);
+      const tx = Math.max(left + 18, Math.min(px, width - right - 22));
+      const above = e.high;
+      root.append(
+        svg('circle', { class: 'point', cx: px, cy: py, r: 4 }),
+        svg('text', { class: 'value', x: tx, y: above ? py - 24 : py + 20, 'text-anchor': 'middle' }, clock(e.time)),
+        svg('text', { x: tx, y: above ? py - 10 : py + 34, 'text-anchor': 'middle' }, signed(e.height)),
+      );
+    }
+
+    const now = Date.now();
+    const nowHeight = now >= start && now < start + DAY ? heightAt(events, now) : null;
+    if (nowHeight !== null) {
+      root.append(
+        svg('line', { class: 'now', x1: x(now), x2: x(now), y1: 14, y2: floor }),
+        svg('circle', { class: 'now-ring', cx: x(now), cy: y(nowHeight), r: 4.5 }),
+        svg('circle', { class: 'now-dot', cx: x(now), cy: y(nowHeight), r: 4.5 }),
+        svg('text', { class: 'now-text', x: x(now), y: 9, 'text-anchor': 'middle' }, '現在'),
+      );
+    }
+
+    // 滑鼠或手指移到圖上時，顯示該時刻的推估潮高
+    const cursor = svg('g', { visibility: 'hidden' });
+    const cursorLine = svg('line', { class: 'cursor', y1: 14, y2: floor });
+    const cursorText = svg('text', { class: 'value', y: 9 });
+    cursor.append(cursorLine, cursorText);
+    root.append(cursor);
+    const hideCursor = () => {
+      cursor.setAttribute('visibility', 'hidden');
+      root.querySelector('.now-text')?.removeAttribute('visibility');
+    };
+    box.onpointerleave = hideCursor;
+    box.onpointermove = (event) => {
+      const px = event.clientX - box.getBoundingClientRect().left;
+      const time = start + ((px - left) / (width - left - right)) * DAY;
+      const cm = time >= start && time < start + DAY ? heightAt(events, time) : null;
+      if (cm === null) return hideCursor();
+      cursorLine.setAttribute('x1', px);
+      cursorLine.setAttribute('x2', px);
+      cursorText.setAttribute('x', px);
+      cursorText.setAttribute('text-anchor', px < 90 ? 'start' : px > width - 90 ? 'end' : 'middle');
+      cursorText.textContent = `${clock(time)} 約 ${signed(Math.round(cm))} 公分`;
+      cursor.setAttribute('visibility', 'visible');
+      root.querySelector('.now-text')?.setAttribute('visibility', 'hidden');
+    };
+    box.replaceChildren(root);
+  }
+
+  // ---- 載入 ----
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('載入中…');
+    try {
+      const next = await fetchTides();
+      if (!next.length) throw new Error('目前沒有潮汐預報資料');
+      places = next;
+      if ($('type').length === 1) {
+        const types = [...new Set(places.map((place) => place.type))].sort((a, b) => (b === TOWN) - (a === TOWN));
+        $('type').append(...types.map((type) => new Option(type, type)));
+      }
+      const wanted = current?.id ?? localStorage.getItem('tidePlace');
+      current = places.find((place) => place.id === wanted)
+        ?? places.find((place) => place.name === DEFAULT_NAME)
+        ?? places[0];
+      const firstLoad = $('detail').hidden;
+      showPlace();
+      if (firstLoad) fitHome(map); // 圖表出現後地圖變矮，需要重新置中
+      drawMarkers();
+      fillList();
+      views.update();
+      intro();
+      const { days } = current;
+      setStatus(`${places.length} 個地點，${shortDate(days[0].date)} 至 ${shortDate(days.at(-1).date)}`);
+    } catch (err) {
+      setStatus('載入失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  map.on('settled', sizeMarkers);
+  sizeMarkers();
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  new ResizeObserver(() => { if ($('chart').clientWidth !== chartWidth) drawChart(); }).observe($('chart'));
+  $('refresh').addEventListener('click', load);
+  $('search').addEventListener('input', filterList);
+  $('type').addEventListener('change', filterList);
+  $('day').addEventListener('change', showDay);
+  $('prev').addEventListener('click', () => stepDay(-1));
+  $('next').addEventListener('click', () => stepDay(1));
+  // 時間推進後，更新漲退潮狀態與「現在」的位置
+  setInterval(() => {
+    if (!places.length) return;
+    drawMarkers();
+    fillList();
+    drawChart();
+    views.update();
+  }, 5 * 60 * 1000);
+  load();
+</script>
+</body>
+</html>

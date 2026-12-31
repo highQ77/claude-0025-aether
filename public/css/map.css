@@ -1,0 +1,159 @@
+/* 地圖類頁面共用：版面、側邊清單、Leaflet 外觀 */
+/* 毛玻璃：半透明底色、背景模糊、上緣亮邊 */
+.tools > button, .views, .corner > *, .tip, .leaflet-popup-content-wrapper, .leaflet-tooltip, .leaflet-container .leaflet-bar {
+  background: linear-gradient(160deg, #ffffff1f, #ffffff08 45%), var(--glass);
+  -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+  border: 1px solid var(--edge); box-shadow: inset 0 1px #ffffff1f, 0 6px 20px var(--shadow);
+}
+body {
+  height: 100dvh; display: grid;
+  grid: "head stage" auto "panel stage" minmax(0, 1fr) / 388px minmax(0, 1fr);
+}
+header { grid-area: head; padding: 16px 24px 0; background: var(--isobars, none) var(--panel); }
+header .brand { width: fit-content; margin-bottom: 8px; font-size: 16px; font-weight: 600; letter-spacing: .06em; text-decoration: none; }
+#about-open { float: right; min-height: 28px; margin-top: -2px; padding: 0 10px; font-size: 13px; }
+header h1 { margin: 14px 0 2px; }
+nav { display: grid; grid-template-columns: repeat(7, auto); justify-content: space-between; gap: 0 4px; }
+.state { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }
+.panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; padding: 16px 24px 0; background: var(--isobars, none) var(--panel); }
+
+.extremes { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.extremes button { display: grid; justify-items: start; padding: 10px 12px 12px; text-align: left; }
+.extremes span { color: var(--muted); font-size: 13px; }
+.extremes .value { color: var(--ink); font-size: 36px; font-weight: 300; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+.extremes .where { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+.scale-title { display: flex; justify-content: space-between; margin-top: 22px; }
+.scale-title span { color: var(--muted); font-size: 13px; }
+#scale { display: grid; grid-template-columns: repeat(7, 1fr); gap: 3px; margin: 6px 0 20px; padding: 0; list-style: none; text-align: center; font-size: 12px; font-variant-numeric: tabular-nums; }
+#scale li { display: grid; grid-template-rows: 78px auto; }
+#scale .column { display: flex; flex-direction: column; justify-content: flex-end; color: var(--muted); }
+#scale i { display: block; min-height: 4px; border-radius: 3px 3px 0 0; transition: height .5s cubic-bezier(.2, .8, .2, 1); }
+#scale .range { padding-top: 5px; white-space: nowrap; }
+
+.panel > .tabs { flex: none; margin-bottom: 12px; }
+.panel > .views { flex: none; margin-bottom: 12px; }
+#search { width: 100%; }
+.list { flex: 1; min-height: 0; margin: 8px -24px 0; padding: 0 24px 16px; overflow: auto; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+table { width: 100%; border-collapse: collapse; }
+th { position: sticky; top: 0; z-index: 1; padding: 6px 0; background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 400; text-align: left; }
+td { padding: 0; border-top: 1px solid var(--line); }
+td button { display: block; width: 100%; padding: 7px 0; border: 0; border-radius: 0; background: none; text-align: left; line-height: 1.35; }
+td small { display: block; color: var(--muted); font-size: 13px; }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--raised); }
+td button:hover:not(:disabled) { background: none; }
+tr[aria-selected="true"] td { box-shadow: inset 0 -2px var(--accent); }
+.num { text-align: right; font-variant-numeric: tabular-nums; }
+td.alt { color: var(--muted); }
+td.temp i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; }
+#empty { margin: 12px 0; color: var(--muted); }
+
+/* 特報與颱風清單 */
+.group { margin: 18px 0 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
+.items { margin: 0; padding: 0; list-style: none; }
+.items button { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 10px 0; border: 0; border-top: 1px solid var(--line); border-radius: 0; background: none; text-align: left; }
+.items button:hover { background: var(--raised); }
+.items button[aria-pressed="true"] { box-shadow: inset 0 -2px var(--accent); }
+.items small { grid-column: 1 / -1; color: var(--muted); font-size: 13px; }
+.ended .name { color: var(--muted); }
+
+.stage { grid-area: stage; position: relative; min-height: 0; overflow: hidden; }
+#map, #scene { position: absolute; inset: 0; background: var(--sea); font: inherit; isolation: isolate; }
+#scene canvas { display: block; touch-action: none; }
+.tools { position: absolute; top: 16px; right: 16px; display: flex; gap: 8px; }
+.corner { position: absolute; left: 16px; bottom: 16px; display: flex; flex-direction: column; align-items: start; gap: 8px; max-width: calc(100% - 32px); pointer-events: none; }
+.corner .key { position: static; max-width: 100%; }
+#note { margin: 0; padding: 6px 12px; border-radius: var(--radius); color: var(--ink); font-size: 13px; }
+
+/* 每塊多 1px 與鄰塊重疊，避免接縫露出細線 */
+.waves { min-width: 257px; min-height: 257px; background: var(--waves); }
+.leaflet-sea-pane { animation: swell 6s ease-in-out infinite alternate; }
+/* 圖磚以色彩增值疊在縣市底色上，保留海陸配色，只加上道路與地形 */
+/* 圖磚也多 1px 重疊；Leaflet 預設會把重疊處加亮成白線，要關掉 */
+.leaflet-container .leaflet-tile-pane img.leaflet-tile { min-width: 257px; min-height: 257px; mix-blend-mode: normal; }
+.leaflet-tile-pane { filter: grayscale(1) contrast(1.35); mix-blend-mode: multiply; }
+.station { display: grid; place-items: center; }
+.badge { padding: 0 6px; border-radius: 11px; box-shadow: 0 0 0 2px var(--deep); font: 600 12px/20px system-ui, sans-serif; font-variant-numeric: tabular-nums; }
+.dot { width: 9px; height: 9px; border-radius: 50%; box-shadow: 0 0 0 1.5px var(--deep); }
+.badge, .dot { transition: transform .15s; }
+.station:hover { z-index: 10000 !important; }
+.station:hover > * { transform: scale(1.2); }
+
+.tip, .leaflet-popup-content-wrapper, .leaflet-tooltip { color: var(--ink); border-radius: 10px; }
+.tip { position: absolute; padding: 10px 14px; font-size: 14px; white-space: nowrap; pointer-events: none; }
+.tip strong, .leaflet-popup-content strong { font-size: 17px; }
+.leaflet-popup-content { margin: 12px 16px; font-size: 14px; line-height: 1.5; }
+.leaflet-popup-tip { background: var(--card); box-shadow: none; }
+.leaflet-tooltip-top::before { border-top-color: var(--card); }
+.leaflet-container a.leaflet-popup-close-button { color: var(--muted); }
+.leaflet-container .leaflet-bar { border-radius: var(--radius); overflow: hidden; }
+.leaflet-bar a { background: none; color: var(--ink); border-color: var(--line); }
+.leaflet-bar a:hover { background: var(--hover); color: var(--ink); }
+.leaflet-bar a.leaflet-disabled { background: none; color: var(--thumb); }
+.leaflet-container .leaflet-control-attribution { padding: 0 14px 0 8px; background: var(--cover); color: var(--muted); }
+.leaflet-control-attribution a { color: var(--ink); }
+
+/* 桌面版：地圖鋪滿整個畫面，側欄與詳情是浮在上面的玻璃卡片 */
+@media (min-width: 761px) {
+  #map, #scene { inset: 0 0 auto -388px; height: 100dvh; }
+  .leaflet-left { left: 388px; }
+  .leaflet-bottom { bottom: var(--covered, 0px); }
+  .stage { overflow: visible; }
+  .tools, .corner { z-index: 2; }
+  header, .panel, .detail { z-index: 3; }
+  header { padding: 24px 28px 0; background: none; }
+  .panel { margin-bottom: 11px; padding: 16px 28px 0; background: none; }
+  .list { margin-inline: -17px; padding-inline: 17px; border-radius: 0 0 16px 16px; }
+  body::before { content: ""; grid-area: 1 / 1 / -1 / 2; z-index: 2; margin: 10px; border-radius: 16px; }
+  .detail { margin: 0 10px 10px 0; border-radius: 16px; }
+  body::before, .detail {
+    background: linear-gradient(160deg, #ffffff1c, #ffffff05 40%), var(--isobars, none), var(--glass);
+    -webkit-backdrop-filter: var(--blur); backdrop-filter: var(--blur);
+    border: 1px solid var(--edge); box-shadow: inset 0 1px #ffffff1f, 0 10px 36px var(--shadow);
+  }
+  /* 固定的表頭：模糊捲到下方的列 */
+  th { background: color-mix(in srgb, var(--panel) 25%, transparent); -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+}
+
+/* ---- 動畫 ---- */
+.enter .extremes > *, .enter tbody tr:nth-child(-n+20), .enter .items li, .enter #scale li, .enter > article, .enter > h2, .enter > .facts, .enter > .detail-head { animation: rise .45s var(--ease) var(--delay, 0ms) backwards; }
+.enter #scale i { transform-origin: bottom; animation: grow .6s var(--ease) var(--delay, 0ms) backwards; }
+.extremes button:hover:not(:disabled) { border-color: var(--thumb); }
+tbody tr { transition: background .15s; }
+.pop .station > * { animation: pop .45s cubic-bezier(.3, 1.5, .5, 1) var(--delay, 0ms) backwards; }
+.leaflet-overlay-pane .appear { animation: fade .35s var(--delay, 0ms) backwards; }
+.leaflet-overlay-pane .draw-line { animation: draw 1.1s ease-out backwards; }
+.leaflet-overlay-pane .active-warning { animation: breathe 2.4s ease-in-out infinite; }
+#scene { animation: fade .4s; }
+#note { animation: rise .4s var(--ease); }
+.tip { animation: fade .15s; }
+
+/* 選取地震時，由震央擴散三圈 */
+.ripple { pointer-events: none !important; }
+.ripple i { position: absolute; inset: 0; border: 2px solid var(--pick); border-radius: 50%; opacity: 0; animation: ripple 1.8s ease-out 3; }
+.ripple i:nth-child(2) { animation-delay: .6s; }
+/* 活動中的颱風：逆時針旋轉的氣旋符號 */
+.cyclone { pointer-events: none !important; color: var(--pick); }
+.cyclone svg { display: block; width: 100%; height: 100%; animation: spin 5s linear infinite; }
+
+@keyframes swell { from { translate: -5px -2px; } to { translate: 5px 3px; } }
+@keyframes grow { from { scale: 1 0; } }
+@keyframes pop { from { opacity: 0; scale: .2; } }
+@keyframes draw { from { stroke-dasharray: 1; stroke-dashoffset: 1; } to { stroke-dasharray: 1; stroke-dashoffset: 0; } }
+@keyframes breathe { 50% { fill-opacity: .22; } }
+@keyframes ripple { from { scale: .1; opacity: .9; } to { scale: 1; opacity: 0; } }
+@keyframes spin { to { rotate: -360deg; } }
+
+@media (max-width: 760px) {
+  body { height: auto; grid: "head" auto "stage" 62dvh "panel" auto / minmax(0, 1fr); }
+  header { padding: 10px 16px 8px; }
+  header .brand { margin-bottom: 4px; }
+  header h1 { margin-top: 10px; }
+  .panel { padding: 16px 16px 0; }
+  .list { max-height: 70dvh; margin: 8px -16px 0; padding: 0 16px 16px; }
+  .tools { top: 10px; right: 10px; }
+  .corner { left: 10px; bottom: 28px; max-width: calc(100% - 20px); }
+  #note { font-size: 12px; }
+  .leaflet-container .leaflet-control-attribution { font-size: 11px; }
+}

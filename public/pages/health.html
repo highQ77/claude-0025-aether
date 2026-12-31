@@ -1,0 +1,377 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>健康氣象｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .detail { grid-area: detail; padding: 14px 24px; }
+  .detail h2 { font-size: 18px; }
+  .detail p { margin: 0; color: var(--muted); font-size: 14px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; }
+  .detail .error { color: var(--error); }
+  #chart { height: 150px; }
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 48dvh "detail" auto "panel" auto / minmax(0, 1fr); }
+    .detail { padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  }
+  #scale { grid-template-columns: repeat(5, 1fr); }
+  #advice { margin: 0 0 14px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
+  .filters { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .filters > * { width: 100%; min-width: 0; }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health" aria-current="page">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>健康氣象</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="鄉鎮逐 3 小時預報" hidden>
+    <div class="detail-head"><h2 id="name"></h2><p id="facts"></p></div>
+    <div class="chart" id="chart"></div>
+  </section>
+
+  <aside class="panel" aria-label="健康氣象資訊">
+    <div class="views" id="indexes" role="group" aria-label="指數"></div>
+    <div class="scale-title"><h2>警示分布</h2><span>鄉鎮數</span></div>
+    <ul id="scale"></ul>
+    <p id="advice"></p>
+    <div class="filters">
+      <select id="period" aria-label="預報日期"></select>
+      <input id="search" type="search" placeholder="搜尋鄉鎮" aria-label="搜尋鄉鎮" autocomplete="off">
+    </div>
+    <div class="list">
+      <table>
+        <thead><tr><th>鄉鎮</th><th class="num">警示</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden>找不到符合的鄉鎮</p>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { HOUR, clock, dateOf, normalize, shortDate, shortTime } from '/js/common.js';
+  import { drawChart, onResize } from '/js/ui/chart.js';
+  import { INDEXES, LEVELS, fetchHealth, fetchTrend, seasonal } from '/js/sources/health.js';
+  import { createBaseMap, fitHome, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 60 * 60 * 1000; // 預報一天只更新數次
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let index = seasonal();
+  let data; // { key, periods, towns }
+  let period;
+  let towns = []; // 目前時段：{ ...鄉鎮, now }，警示高的在前
+  let selected;
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '健康氣象');
+  const layer = L.layerGroup().addTo(map);
+  const renderer = L.canvas({ padding: 0.5 }); // 鄉鎮很多，用 canvas 畫比較順
+  const layers = new Map();
+  const shapes = fetch('/data/towns.json').then((res) => {
+    if (!res.ok) throw new Error('無法載入鄉鎮界線');
+    return res.json();
+  }).then((json) => new Map(json.towns.map(({ name, polygons }) =>
+    [normalize(name), polygons.map((rings) => rings.map((ring) => ring.map(([lon, lat]) => [lat, lon])))])));
+  shapes.catch(() => {}); // 失敗時由 load() 顯示
+
+  function describe(town) {
+    const box = el('div', '');
+    box.append(el('strong', `${town.area}${town.name}`), el('div', town.now.warning), el('div', town.now.text));
+    return box;
+  }
+
+  function draw(borders) {
+    layer.clearLayers();
+    layers.clear();
+    for (const town of towns) {
+      const border = borders.get(town.area + town.name);
+      if (!border) continue;
+      layers.set(town.id, L.polygon(border, {
+        renderer, color: '#08294f', weight: 0.5, fillColor: LEVELS[town.now.rank].bg, fillOpacity: 0.92,
+      })
+        .bindTooltip(() => el('span', `${town.name} ${town.now.warning}`), { sticky: true })
+        .bindPopup(() => describe(town))
+        .on('click', () => pick(town))
+        .addTo(layer));
+    }
+    views.update();
+  }
+
+  const views = createViews({
+    source: '健康氣象：中央氣象署',
+    setStatus,
+    reset2D: () => { map.closePopup(); flyHome(map); },
+    options: { onPick: (id) => pick(towns.find((town) => town.id === id)) },
+    content: () => ({
+      selected,
+      note: '柱高代表警示等級，沒有警示的鄉鎮為薄片。',
+      barWidth: 0.5,
+      bars: towns.map((town) => ({
+        id: town.id, latLng: town.latLng, height: 0.1 + town.now.rank * 1.1, color: LEVELS[town.now.rank].bg, tip: () => describe(town),
+      })),
+    }),
+  });
+
+  // ---- 側邊資訊 ----
+  // 選取鄉鎮並顯示逐 3 小時預報，不移動地圖
+  function pick(town) {
+    selected = town.id;
+    for (const row of $('rows').rows) row.setAttribute('aria-selected', row.dataset.id === selected);
+    showTrend(town);
+    views.update();
+  }
+
+  // ---- 單一鄉鎮的逐 3 小時預報 ----
+  let trend; // 最近撈取的縣市 { id, towns }
+  let points = [];
+  let shown; // 目前要顯示的 指數|鄉鎮
+  async function showTrend(town) {
+    const key = data.key;
+    const { trendName } = INDEXES[key];
+    const mark = shown = `${key}|${town.id}`;
+    points = [];
+    $('detail').hidden = false;
+    $('name').textContent = `${town.area}${town.name}，逐 3 小時${trendName}`;
+    $('facts').textContent = '';
+    try {
+      const id = `${key}|${town.area}`;
+      if (trend?.id !== id) {
+        $('chart').replaceChildren(el('p', '載入中', 'message'));
+        const result = { id, towns: await fetchTrend(key, town.area) };
+        if (mark !== shown) return; // 載入期間換了鄉鎮或指數
+        trend = result;
+      }
+      points = trend.towns.get(town.id) ?? [];
+      if (!points.length) throw new Error('沒有這個鄉鎮的資料');
+      $('facts').textContent = trendFacts(INDEXES[key]);
+      drawTrend();
+    } catch (err) {
+      if (mark === shown) $('chart').replaceChildren(el('p', `逐 3 小時預報載入失敗：${err.message}`, 'message error'));
+    }
+  }
+
+  // 警示最高的時段；相同等級時取指數最嚴重的
+  function trendFacts({ lower }) {
+    const worst = points.reduce((best, p) =>
+      (p.rank - best.rank || (lower ? best.value - p.value : p.value - best.value)) > 0 ? p : best);
+    const text = `${shortTime(worst.time)} 起 3 小時，指數 ${worst.value}`;
+    return `${worst.rank ? `最需要留意（${worst.warning}）：${text}` : `這段期間沒有警示，${lower ? '最冷' : '最高'}在 ${text}`}${lower ? '。指數越低越冷' : ''}`;
+  }
+
+  function drawTrend() {
+    if (!points.length) return;
+    drawChart($('chart'), {
+      start: points[0].time, end: points.at(-1).time + 3 * HOUR, now: Date.now(), range: [0],
+      ticks: points.filter((p) => Number(clock(p.time).slice(0, 2)) % 6 === 0)
+        .map((p) => [p.time, clock(p.time) === '00:00' ? shortDate(dateOf(p.time)) : clock(p.time)]),
+      bars: points.map((p) => ({ from: p.time, to: p.time + 3 * HOUR, value: p.value, color: LEVELS[p.rank].bg })),
+      label: `${$('name').textContent}。${$('facts').textContent}`,
+      read(x) {
+        const p = points.findLast((item) => item.time <= x) ?? points[0];
+        return { x: p.time + 1.5 * HOUR, text: `${shortTime(p.time)} 起　指數 ${p.value}　${p.warning}` };
+      },
+    });
+  }
+
+  function select(town) {
+    pick(town);
+    views.focus(town.id, town.name);
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+    map.closePopup();
+    map.once('moveend', () => layers.get(town.id)?.openPopup(town.latLng));
+    flyToPoint(map, town.latLng);
+  }
+
+  function fillScale() {
+    const counts = LEVELS.map((_, rank) => towns.filter((town) => town.now.rank === rank).length);
+    const max = Math.max(...counts, 1);
+    $('scale').replaceChildren(...LEVELS.map(({ name, bg }, i) => {
+      const fill = el('i', '');
+      fill.style.background = bg;
+      fill.style.height = `${(counts[i] / max) * 56}px`;
+      const column = el('div', '', 'column');
+      column.append(el('span', counts[i]), fill);
+      const item = el('li', '');
+      item.append(column, el('span', i === 4 && index === 'heat' ? '極危險' : name, 'range'));
+      return item;
+    }));
+  }
+
+  function fillRows() {
+    $('rows').replaceChildren(...towns.map((town) => {
+      const button = el('button', town.area + town.name);
+      button.append(el('small', town.now.text));
+      const name = el('td', '');
+      name.append(button);
+      const swatch = el('i', '');
+      swatch.style.background = LEVELS[town.now.rank].bg;
+      const level = el('td', '', 'num temp');
+      level.append(swatch, town.now.warning);
+      const row = el('tr', '');
+      row.dataset.id = town.id;
+      row.setAttribute('aria-selected', town.id === selected);
+      row.append(name, level);
+      row.addEventListener('click', () => select(town)); // 按鈕的點擊也會傳到這裡
+      return row;
+    }));
+    filterRows();
+  }
+
+  function filterRows() {
+    const keyword = normalize($('search').value.trim());
+    let visible = 0;
+    for (const row of $('rows').rows) {
+      row.hidden = !normalize(row.cells[0].textContent).includes(keyword);
+      if (!row.hidden) visible++;
+    }
+    $('empty').hidden = visible > 0 || !towns.length;
+  }
+
+  // 沒有選過鄉鎮時，先看使用者常用縣市中警示最高的
+  function showSelected() {
+    const own = localStorage.getItem('county');
+    const town = towns.find((t) => t.id === selected) ?? towns.find((t) => t.area === own) ?? towns[0];
+    const first = $('detail').hidden;
+    if (town) pick(town);
+    if (first) fitHome(map); // 圖表出現後地圖變矮，需要重新置中
+  }
+
+  async function show() {
+    const borders = await shapes;
+    const { lower } = INDEXES[data.key];
+    towns = data.towns.filter((town) => town.byPeriod.has(period))
+      .map((town) => ({ ...town, now: town.byPeriod.get(period) }))
+      .sort((a, b) => b.now.rank - a.now.rank || (lower ? a.now.value - b.now.value : b.now.value - a.now.value));
+    map.closePopup();
+    fillScale();
+    fillRows();
+    draw(borders);
+    const warned = towns.filter((town) => town.now.rank > 0).length;
+    const { label } = data.periods.find((p) => p.id === period);
+    setStatus(warned ? `${label}，${warned} 個鄉鎮有警示` : `${label}，各地都沒有警示`);
+  }
+
+  let request = 0;
+  async function load() {
+    const mine = ++request;
+    const key = index;
+    for (const button of $('indexes').children) button.setAttribute('aria-pressed', button.dataset.index === key);
+    $('advice').textContent = INDEXES[key].advice;
+    // 換指數時先清掉舊內容，載入失敗才不會誤看成新指數的結果
+    if (data?.key !== key) {
+      data = undefined;
+      towns = [];
+      layer.clearLayers();
+      views.update();
+      $('rows').replaceChildren();
+      $('scale').replaceChildren();
+      $('period').replaceChildren();
+      shown = undefined;
+      points = [];
+      $('name').textContent = '';
+      $('facts').textContent = '';
+      $('chart').replaceChildren();
+    }
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      const result = await fetchHealth(key);
+      if (mine !== request) return;
+      const now = dateOf(Date.now());
+      result.periods = result.periods.filter((p) => (p.end ?? p.id).slice(0, 10) >= now); // 略過已經過去的日期
+      if (!result.periods.length) throw new Error('目前沒有預報資料');
+      data = { key, ...result };
+      if (!data.periods.some((p) => p.id === period)) period = data.periods[0].id;
+      $('period').replaceChildren(...data.periods.map((p) => new Option(p.label, p.id)));
+      $('period').value = period;
+      trend = undefined; // 更新後重新撈取
+      await show();
+      if (mine !== request) return;
+      showSelected();
+      intro();
+    } catch (err) {
+      if (mine === request) setStatus('更新失敗：' + err.message, true);
+    } finally {
+      if (mine === request) $('refresh').disabled = false;
+    }
+  }
+
+  $('indexes').append(...Object.entries(INDEXES).map(([key, { name }]) => {
+    const button = el('button', name);
+    button.dataset.index = key;
+    button.addEventListener('click', () => { index = key; load(); });
+    return button;
+  }));
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  onResize($('chart'), drawTrend);
+  $('refresh').addEventListener('click', load);
+  $('search').addEventListener('input', filterRows);
+  $('period').addEventListener('change', () => { period = $('period').value; show(); });
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

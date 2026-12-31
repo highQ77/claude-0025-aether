@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>海況觀測｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .detail { grid-area: detail; padding: 14px 24px; }
+  .detail h2 { font-size: 18px; }
+  .detail p { margin: 0; color: var(--muted); font-size: 14px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; }
+  #chart { height: 150px; }
+  .detail-head { align-items: center; }
+  .detail .views { border: 1px solid var(--line); }
+  .detail .views button { flex: none; width: 74px; padding: 0; white-space: nowrap; }
+  .detail #facts { min-height: 21px; }
+  #hint { margin: 0; color: var(--muted); font-size: 13px; }
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 48dvh "detail" auto "panel" auto / minmax(0, 1fr); }
+    .detail { padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea" aria-current="page">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>海況觀測</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="測站觀測紀錄" hidden>
+    <div class="detail-head"><h2 id="name"></h2>
+      <div class="views" id="spans" role="group" aria-label="圖表期間">
+        <button data-span="short" aria-pressed="true">48 小時</button>
+        <button data-span="month" aria-pressed="false">30 天</button>
+      </div>
+    </div>
+    <p id="facts"></p>
+    <div class="chart" id="chart"></div>
+    <p id="hint">即時觀測未經品管，出海前請以氣象署的海面預報與特報為準。</p>
+  </section>
+
+  <aside class="panel" aria-label="海況資訊">
+    <div class="views" id="metrics" role="group" aria-label="觀測項目"></div>
+    <div class="scale-title"><h2 id="scale-name"></h2><span id="scale-unit"></span></div>
+    <ul id="scale"></ul>
+    <input id="search" type="search" placeholder="搜尋測站或地區" aria-label="搜尋測站或地區" autocomplete="off">
+    <div class="list">
+      <table>
+        <thead><tr><th>測站</th><th class="num">時間</th><th class="num" id="column"></th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p id="empty" hidden>找不到符合的測站</p>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { REFRESH_MS, el } from '/js/sources/stations.js';
+  import { DAY, HOUR, clock, dateOf, dayStart, normalize, shortDate, shortTime } from '/js/common.js';
+  import { METRICS, fetchMonth, fetchSea, levelIn } from '/js/sources/sea.js';
+  import { closest, drawChart, onResize } from '/js/ui/chart.js';
+  import { createBaseMap, fitHome, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { intro } from '/js/ui/effects.js';
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  const saved = localStorage.getItem('seaMetric');
+  let metric = Object.hasOwn(METRICS, saved) ? saved : 'wave';
+  let all = [];
+  let newest;
+  let stations = []; // 有目前項目資料的測站，數值由大到小
+  let current;
+  let span = 'short';
+  let months = new Map(); // 測站代號 → 30 天的觀測；按「更新」後重新撈取
+
+  const valueOf = (s) => s.latest[metric][metric];
+  const withUnit = (value, key = metric) => `${format(value, key)} ${METRICS[key].unit}`;
+  const format = (value, key = metric) => value.toFixed(METRICS[key].digits ?? 1).replace('-', '−');
+
+  // 目前各項數值；各項目的觀測時間可能不同
+  function factsOf(s) {
+    const { wave, temp, wind, tide } = s.latest;
+    return [
+      wave && `浪高 ${withUnit(wave.wave, 'wave')}${wave.period === null ? '' : `，週期 ${wave.period} 秒`}${wave.from ? `，來自${wave.from}方` : ''}`,
+      temp && `海溫 ${withUnit(temp.temp, 'temp')}`,
+      wind && `風速 ${withUnit(wind.wind, 'wind')}${wind.windFrom ? `（${wind.windFrom}風）` : ''}${wind.gust === null ? '' : `，陣風 ${wind.gust.toFixed(1)} m/s`}`,
+      tide && `潮位 ${withUnit(tide.tide, 'tide')}`,
+    ].filter(Boolean);
+  }
+  function tip(s) {
+    const box = el('div', '');
+    box.append(el('strong', s.name), ...factsOf(s).map((text) => el('div', text)), el('div', `${shortTime(s.latest[metric].time)} 觀測`));
+    return box;
+  }
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '海象');
+  const layer = L.layerGroup().addTo(map);
+
+  function draw() {
+    layer.clearLayers();
+    for (const s of stations) {
+      const { bg, ink } = levelIn(metric, valueOf(s));
+      const mark = el('span', format(valueOf(s)), 'badge');
+      mark.style.background = bg;
+      mark.style.color = ink;
+      if (s === current) mark.style.boxShadow = '0 0 0 2px var(--deep), 0 0 0 5px var(--accent)';
+      L.marker(s.latLng, {
+        icon: L.divIcon({ className: 'station', html: mark, iconSize: [44, 22] }),
+        zIndexOffset: (s === current ? 5000 : 0) + valueOf(s) * 50,
+        keyboard: false, // 鍵盤與報讀使用者可改用側邊清單
+      })
+        .bindTooltip(() => tip(s), { direction: 'top', offset: [0, -8] })
+        .on('click', () => select(s))
+        .addTo(layer);
+    }
+    views.update();
+  }
+
+  const views = createViews({
+    source: '海象：中央氣象署',
+    setStatus,
+    reset2D: () => flyHome(map),
+    options: { onPick: (id) => select(all.find((s) => s.id === id)) },
+    content: () => ({
+      note: METRICS[metric].note,
+      selected: current?.id,
+      barBase: 0,
+      barWidth: 0.42,
+      bars: stations.map((s) => ({
+        id: s.id, latLng: s.latLng, height: METRICS[metric].height(valueOf(s)), color: levelIn(metric, valueOf(s)).bg, tip: () => tip(s),
+      })),
+    }),
+  });
+
+  // ---- 單一測站 ----
+  // 有些測站每 3 小時才有一筆：缺值略過，中斷超過 6 小時才斷線
+  function pointsOf(history) {
+    const points = [];
+    for (const h of history) {
+      if (h[metric] === null) continue;
+      if (points.length && h.time - points.at(-1)[0] > 6 * HOUR) points.push([h.time, null]);
+      points.push([h.time, h[metric]]);
+    }
+    return points;
+  }
+
+  function drawHistory() {
+    if (!current) return;
+    const month = span === 'month';
+    const history = month ? months.get(current.id) : current.history;
+    if (!history?.length) return; // 30 天的資料還在載入
+    const { name, floor } = METRICS[metric];
+    const [start, end] = [history[0].time, history.at(-1).time];
+    const ticks = [];
+    for (let time = dayStart(dateOf(start)); time <= end; time += month ? 3 * DAY : 6 * HOUR) {
+      if (time >= start) ticks.push([time, month || clock(time) === '00:00' ? shortDate(dateOf(time)) : clock(time)]);
+    }
+    const points = pointsOf(history);
+    const valid = points.filter(([, value]) => value !== null);
+    drawChart($('chart'), {
+      start, end, ticks, range: floor === undefined ? [] : [floor],
+      lines: [{ color: 'var(--rising)', points }],
+      label: `${$('name').textContent}。${$('facts').textContent}`,
+      read(x) {
+        const hit = closest(valid, x, ([time]) => time);
+        return hit && { x: hit[0], text: `${shortTime(hit[0])}　${name} ${withUnit(hit[1])}` };
+      },
+    });
+  }
+
+  // 30 天內的最高與最低
+  function monthFacts(history) {
+    const valid = history.filter((h) => h[metric] !== null);
+    if (!valid.length) return `過去 30 天沒有${METRICS[metric].name}資料`;
+    const pick = (better) => valid.reduce((best, h) => (better(h[metric], best[metric]) ? h : best));
+    const text = (title, h) => `${title} ${withUnit(h[metric])}（${shortTime(h.time)}）`;
+    return `${text('30 天最高', pick((a, b) => a > b))}　${text('最低', pick((a, b) => a < b))}`;
+  }
+
+  function showStation() {
+    const month = span === 'month';
+    $('detail').hidden = false;
+    for (const button of $('spans').children) button.setAttribute('aria-pressed', button.dataset.span === span);
+    $('name').textContent = `${current.name}，近 ${month ? '30 天' : '48 小時'}${METRICS[metric].name}（${METRICS[metric].unit}）`;
+    for (const row of $('rows').rows) row.setAttribute('aria-selected', row.dataset.id === current.id);
+    if (month && !months.has(current.id)) return loadMonth();
+    $('facts').textContent = month ? monthFacts(months.get(current.id)) : factsOf(current).join('　');
+    drawHistory();
+  }
+
+  async function loadMonth() {
+    const wanted = current;
+    const store = months;
+    $('facts').textContent = '';
+    $('chart').replaceChildren(el('p', '載入中', 'message'));
+    let error;
+    try {
+      const history = await fetchMonth(wanted);
+      if (!history.length) throw new Error('沒有資料');
+      store.set(wanted.id, history);
+    } catch (err) {
+      error = err;
+    }
+    // 載入期間換了測站、期間或重新更新，就不顯示這次的結果
+    if (span !== 'month' || current?.id !== wanted.id || store !== months) return;
+    if (error) $('chart').replaceChildren(el('p', `30 天資料載入失敗：${error.message}`, 'message error'));
+    else showStation();
+  }
+
+  function select(s, fly = false) {
+    current = s;
+    showStation();
+    draw();
+    if (!fly) return;
+    views.focus(s.id, s.name);
+    flyToPoint(map, s.latLng);
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({
+      block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth',
+    });
+  }
+
+  // ---- 側邊資訊 ----
+  function fillScale() {
+    const { levels, name, unit } = METRICS[metric];
+    $('scale-name').textContent = `${name}分布`;
+    $('scale-unit').textContent = `測站數／${unit}`;
+    $('column').textContent = `${name} ${unit}`;
+    const counts = levels.map((level) => stations.filter((s) => levelIn(metric, valueOf(s)) === level).length);
+    const max = Math.max(...counts, 1);
+    $('scale').style.gridTemplateColumns = `repeat(${levels.length}, 1fr)`;
+    $('scale').replaceChildren(...levels.map(({ label, bg }, i) => {
+      const fill = el('i', '');
+      fill.style.background = bg;
+      fill.style.height = `${(counts[i] / max) * 56}px`;
+      const column = el('div', '', 'column');
+      column.append(el('span', counts[i]), fill);
+      const item = el('li', '');
+      item.append(column, el('span', label, 'range'));
+      return item;
+    }));
+  }
+
+  function fillRows() {
+    $('rows').replaceChildren(...stations.map((s) => {
+      const button = el('button', s.name);
+      button.append(el('small', s.area));
+      const name = el('td', '');
+      name.append(button);
+      const swatch = el('i', '');
+      swatch.style.background = levelIn(metric, valueOf(s)).bg;
+      const value = el('td', '', 'num temp');
+      value.append(swatch, format(valueOf(s)));
+      const row = el('tr', '');
+      row.dataset.id = s.id;
+      row.setAttribute('aria-selected', s === current);
+      row.append(name, el('td', clock(s.latest[metric].time), 'num alt'), value);
+      row.addEventListener('click', () => select(s, true)); // 按鈕的點擊也會傳到這裡
+      return row;
+    }));
+    filterRows();
+  }
+
+  function filterRows() {
+    const keyword = normalize($('search').value.trim());
+    let visible = 0;
+    for (const row of $('rows').rows) {
+      row.hidden = !normalize(row.cells[0].textContent).includes(keyword);
+      if (!row.hidden) visible++;
+    }
+    $('empty').hidden = visible > 0 || !stations.length;
+  }
+
+  function showMetric() {
+    for (const button of $('metrics').children) button.setAttribute('aria-pressed', button.dataset.metric === metric);
+    stations = all.filter((s) => s.latest[metric]).sort((a, b) => valueOf(b) - valueOf(a));
+    if (!stations.includes(current)) current = stations[0]; // 目前的測站沒有這個項目時，改看數值最高的
+    fillScale();
+    fillRows();
+    if (current) showStation();
+    draw();
+    setStatus(stations.length ? `${stations.length} 個測站，最新 ${shortTime(newest)}` : `目前沒有${METRICS[metric].name}資料`, !stations.length);
+  }
+
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      const result = await fetchSea();
+      if (!result.stations.length) throw new Error('目前沒有可用的觀測資料');
+      ({ stations: all, newest } = result);
+      months = new Map();
+      current = all.find((s) => s.id === current?.id);
+      const firstLoad = $('detail').hidden;
+      showMetric();
+      if (firstLoad) fitHome(map); // 圖表出現後地圖變矮，需要重新置中
+      intro();
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('metrics').append(...Object.entries(METRICS).map(([key, { name }]) => {
+    const button = el('button', name);
+    button.dataset.metric = key;
+    button.setAttribute('aria-pressed', key === metric);
+    button.addEventListener('click', () => {
+      metric = key;
+      localStorage.setItem('seaMetric', key);
+      if (all.length) showMetric();
+      else for (const other of $('metrics').children) other.setAttribute('aria-pressed', other === button);
+    });
+    return button;
+  }));
+  for (const button of $('spans').children) {
+    button.addEventListener('click', () => { span = button.dataset.span; showStation(); });
+  }
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  onResize($('chart'), drawHistory);
+  $('refresh').addEventListener('click', load);
+  $('search').addEventListener('input', filterRows);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

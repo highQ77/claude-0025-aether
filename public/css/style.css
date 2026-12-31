@@ -1,0 +1,830 @@
+/* 共用：配色、字體、按鈕與導覽 */
+:root {
+  /* 由主題的基本顏色推算（themes.css） */
+  --raised: color-mix(in srgb, var(--ink) 12%, transparent);
+  --hover: color-mix(in srgb, var(--ink) 15%, transparent);
+  --soft: color-mix(in srgb, var(--ink) 5%, transparent);
+  --edge: color-mix(in srgb, var(--ink) 14%, transparent);
+  --line: color-mix(in srgb, var(--ink) 20%, transparent);
+  --thumb: color-mix(in srgb, var(--ink) 40%, transparent);
+  --shadow: color-mix(in srgb, var(--deep) 30%, transparent);
+  --cover: color-mix(in srgb, var(--card) 85%, transparent);
+  --glass: color-mix(in srgb, var(--card) 96%, transparent);
+  /* 不支援毛玻璃時接近不透明 */
+  --blur: none;
+  --radius: 8px;
+  --ease: cubic-bezier(.2, .8, .2, 1);
+}
+
+@supports (backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px)) {
+  :root {
+    --glass: color-mix(in srgb, var(--card) 70%, transparent);
+    --blur: blur(20px) saturate(1.6);
+  }
+}
+
+/* 使用者要求減少透明效果時改回實色 */
+@media (prefers-reduced-transparency: reduce) {
+  :root {
+    --glass: var(--card);
+    --blur: none;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+body {
+  margin: 0;
+  background: var(--sea);
+  color: var(--ink);
+  font: 15px/1.5 system-ui, "PingFang TC", "Noto Sans TC", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+h1 {
+  margin: 0;
+  font-size: 22px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+h2 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 600;
+}
+
+a {
+  color: var(--ink);
+  text-underline-offset: 3px;
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+button,
+select,
+input:not([type="checkbox"]) {
+  min-height: 36px;
+  padding: 0 12px;
+  font: inherit;
+  color: var(--ink);
+  background: var(--raised);
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+button {
+  cursor: pointer;
+  transition: background .15s, border-color .15s, scale .15s;
+}
+
+button:active:not(:disabled) {
+  scale: .97;
+}
+
+button:hover:not(:disabled) {
+  background: var(--hover);
+}
+
+option {
+  background: var(--panel);
+}
+
+button:disabled {
+  opacity: .5;
+  cursor: default;
+}
+
+::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+
+input[type="checkbox"] {
+  accent-color: var(--accent);
+}
+
+nav {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  font-size: 14px;
+}
+
+nav a {
+  position: relative;
+  padding: 4px 0 6px;
+  color: var(--muted);
+  text-decoration: none;
+  transition: color .15s;
+}
+
+nav a:hover,
+nav a[aria-current] {
+  color: var(--ink);
+}
+
+nav a::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 0;
+  height: 2px;
+  background: var(--muted);
+  scale: 0 1;
+  transition: scale .2s var(--ease);
+}
+
+nav a:hover::after {
+  scale: 1;
+}
+
+nav a[aria-current]::after {
+  background: var(--accent);
+  scale: 1;
+  view-transition-name: nav-line;
+}
+
+/* 分段切換按鈕 */
+.views {
+  position: relative;
+  display: flex;
+  padding: 3px;
+  gap: 2px;
+  border-radius: 10px;
+}
+
+/* 選取的底色會滑動到新的按鈕；--count 為按鈕數，--index 為選取的位置 */
+.views {
+  --count: 2;
+  --index: 0;
+}
+
+.views:has(:nth-child(3)) {
+  --count: 3;
+}
+
+.views:has(:nth-child(4)) {
+  --count: 4;
+}
+
+.views:has(:nth-child(2)[aria-pressed="true"]) {
+  --index: 1;
+}
+
+.views:has(:nth-child(3)[aria-pressed="true"]) {
+  --index: 2;
+}
+
+.views:has(:nth-child(4)[aria-pressed="true"]) {
+  --index: 3;
+}
+
+.views::before {
+  content: "";
+  position: absolute;
+  inset: 3px auto 3px 3px;
+  border-radius: 7px;
+  background: var(--ink);
+  width: calc((100% - 6px - 2px * (var(--count) - 1)) / var(--count));
+  translate: calc(var(--index) * (100% + 2px));
+  transition: translate .3s var(--ease);
+}
+
+.views button {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 48px;
+  min-height: 30px;
+  border: 0;
+  background: none;
+  color: var(--muted);
+}
+
+.views button:hover:not(:disabled) {
+  background: none;
+  color: var(--ink);
+}
+
+.views button[aria-pressed="true"],
+.views button[aria-pressed="true"]:hover:not(:disabled) {
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+/* 同一主題的兩個頁面之間切換 */
+.tabs {
+  display: flex;
+  gap: 2px;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.tabs a {
+  flex: 1;
+  padding: 4px 14px;
+  border-radius: 7px;
+  color: var(--muted);
+  font-size: 14px;
+  text-align: center;
+  text-decoration: none;
+  white-space: nowrap;
+}
+
+.tabs a:hover {
+  color: var(--ink);
+}
+
+.tabs a[aria-current] {
+  background: var(--ink);
+  color: var(--on-ink);
+  font-weight: 600;
+}
+
+#status {
+  margin: 0;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+#status.error {
+  color: var(--error);
+}
+
+@media (pointer: coarse) {
+
+  button,
+  select,
+  input:not([type="checkbox"]) {
+    min-height: 44px;
+    font-size: 16px;
+  }
+
+  nav a {
+    padding: 10px 0;
+  }
+}
+
+/* 毛玻璃卡片 */
+.glass {
+  background: linear-gradient(160deg, #ffffff1c, #ffffff05 40%), var(--isobars, none), var(--glass);
+  -webkit-backdrop-filter: var(--blur);
+  backdrop-filter: var(--blur);
+  border: 1px solid var(--edge);
+  border-radius: 16px;
+  box-shadow: inset 0 1px #ffffff1f, 0 10px 36px var(--shadow);
+}
+
+/* 站名與 logo */
+.brand {
+  display: flex;
+  align-items: center;
+  gap: .45em;
+}
+.brand::before {
+  content: "";
+  width: 1.45em;
+  height: 1.45em;
+  background: url("/images/logo.svg") center / contain no-repeat;
+}
+
+/* 關於彈窗（about.js） */
+#about {
+  width: min(440px, calc(100vw - 32px));
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  overflow: auto;
+  color: var(--ink);
+  background: linear-gradient(160deg, #ffffff1c, #ffffff05 40%), var(--isobars, none), var(--card);
+}
+#about::backdrop {
+  background: color-mix(in srgb, var(--deep) 45%, transparent);
+}
+#about .inner {
+  display: grid;
+  padding: 24px 26px 22px;
+}
+#about h2 {
+  font-size: 24px;
+}
+#about h3 {
+  margin: 20px 0 6px;
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+#about ul {
+  display: grid;
+  gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+#about li span {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+#about p {
+  margin: 14px 0 0;
+  font-size: 13px;
+}
+#about .makers {
+  margin: 0;
+  font-size: 17px;
+  font-weight: 600;
+}
+#about button {
+  justify-self: end;
+  margin-top: 16px;
+}
+#about[open] {
+  animation: rise .25s var(--ease);
+}
+
+/* 天氣圖示 */
+.icon {
+  display: inline-grid;
+  isolation: isolate;
+  width: 44px;
+  height: 44px;
+}
+
+.icon svg {
+  grid-area: 1 / 1;
+  z-index: 1;
+  width: 100%;
+  height: 100%;
+}
+
+.icon .rays {
+  z-index: 0;
+  animation: turn 24s linear infinite;
+}
+
+.icon .aside {
+  transform-origin: 58.75% 29.6%;
+}
+
+/* 有雲時太陽在右上方 */
+.icon .drop {
+  animation: drop 1.4s ease-in infinite;
+}
+
+.icon .drop:nth-last-child(2) {
+  animation-delay: -.5s;
+}
+
+.icon .drop:last-child {
+  animation-delay: -.95s;
+}
+
+@keyframes turn {
+  to {
+    rotate: 360deg;
+  }
+}
+
+@keyframes drop {
+  from {
+    translate: 0 -6%;
+    opacity: 0;
+  }
+
+  40% {
+    opacity: 1;
+  }
+
+  to {
+    translate: 0 10%;
+    opacity: 0;
+  }
+}
+
+/* 氣象小精靈（sprite.js） */
+.sprite {
+  position: fixed;
+  top: -23px;
+  left: -23px;
+  z-index: 9999;
+  width: 46px;
+  height: 46px;
+  pointer-events: none;
+  will-change: transform;
+  transition: opacity .25s;
+}
+
+.sprite.away {
+  opacity: 0;
+}
+
+.sprite .body {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  animation: float 2.6s ease-in-out infinite alternate;
+}
+
+.sprite .hop {
+  animation: hop .45s var(--ease), float 2.6s ease-in-out .45s infinite alternate;
+}
+
+.sprite .icon {
+  width: 100%;
+  height: 100%;
+  filter: drop-shadow(0 0 1px #08294f) drop-shadow(0 3px 5px #0006);
+}
+
+.sprite [data-shape="sun"] .icon,
+.sprite [data-shape="moon"] .icon {
+  scale: 1.35;
+}
+
+.sprite .face {
+  position: absolute;
+  top: 25px;
+  left: 16px;
+  display: flex;
+  justify-content: space-between;
+  width: 14px;
+  height: 9px;
+}
+
+.sprite [data-shape="sun"] .face {
+  top: 20px;
+  left: 17px;
+  width: 12px;
+}
+
+.sprite [data-shape="moon"] .face {
+  top: 25px;
+  left: 6px;
+  width: 11px;
+}
+
+.sprite .icon svg {
+  overflow: visible;
+}
+
+.sprite [data-shape="cloud"] path[fill="#f5c84c"] {
+  translate: 0 10px;
+}
+
+/* 閃電移到臉的下方 */
+.sprite .eye {
+  width: 3.5px;
+  height: 5px;
+  border-radius: 2px;
+  background: #08294f;
+  animation: blink 4.2s linear infinite;
+}
+
+.sprite .mouth {
+  position: absolute;
+  left: calc(50% - 2.5px);
+  bottom: 0;
+  width: 5px;
+  height: 3px;
+  border: solid #08294f;
+  border-width: 0 1.3px 1.3px;
+  border-radius: 0 0 4px 4px;
+}
+
+.sprite .sleep {
+  position: absolute;
+  top: -2px;
+  right: 2px;
+  color: #fff;
+  font: 700 13px/1 system-ui, sans-serif;
+  text-shadow: 0 0 2px #08294f, 0 0 2px #08294f;
+  opacity: 0;
+  transition: opacity .3s;
+}
+
+.sprite.asleep:not(.away) {
+  opacity: .5;
+}
+
+/* 停久了就變淡，不擋住底下的文字 */
+.asleep .sleep {
+  opacity: 1;
+}
+
+.asleep .body,
+.asleep .icon svg {
+  animation-play-state: paused;
+}
+
+.asleep .eye {
+  height: 1.5px;
+  margin-top: 3px;
+  animation: none;
+}
+
+@keyframes float {
+  from {
+    translate: 0 -2px;
+  }
+
+  to {
+    translate: 0 3px;
+  }
+}
+
+@keyframes hop {
+  30% {
+    translate: 0 -12px;
+    scale: .94 1.08;
+  }
+
+  75% {
+    translate: 0 1px;
+    scale: 1.1 .9;
+  }
+}
+
+@keyframes blink {
+
+  0%,
+  94%,
+  100% {
+    scale: 1;
+  }
+
+  97% {
+    scale: 1 .1;
+  }
+}
+
+#themes label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 6px;
+  padding: 10px 12px 6px;
+  border-top: 1px solid var(--line);
+  cursor: pointer;
+}
+
+/* 圖表（chart.js） */
+.chart {
+  position: relative;
+  height: 200px;
+  touch-action: pan-y;
+}
+
+.chart svg {
+  position: absolute;
+  inset: 0;
+  display: block;
+}
+
+.chart text {
+  fill: var(--muted);
+  font: 12px system-ui, sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.chart .value {
+  fill: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.chart .grid {
+  stroke: var(--line);
+}
+
+.chart .series {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.chart .dashed {
+  stroke-dasharray: 5 4;
+}
+
+.chart .band {
+  opacity: .22;
+}
+
+.chart .level-line {
+  stroke: var(--ink);
+  stroke-width: 2;
+}
+
+.chart .now {
+  stroke: var(--accent);
+}
+
+.chart .cursor {
+  stroke: var(--ink);
+}
+
+.keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.keys span {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.keys i {
+  width: 14px;
+  height: 3px;
+  border-radius: 2px;
+  background: var(--c);
+}
+
+.keys i.block {
+  height: 10px;
+}
+
+.keys i.dash {
+  background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 8px);
+}
+
+/* 佈景主題選單 */
+#themes {
+  position: fixed;
+  inset: auto;
+  width: 208px;
+  margin: 0;
+  padding: 6px;
+  color: var(--ink);
+}
+
+#themes button {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  width: 100%;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+#themes button:hover {
+  background: var(--hover);
+}
+
+#themes button[aria-pressed="true"] {
+  box-shadow: inset 0 0 0 2px var(--accent);
+  font-weight: 600;
+}
+
+#themes i {
+  width: 48px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: linear-gradient(90deg, var(--sea) 40%, var(--land) 40% 65%, var(--panel) 65%);
+}
+
+#notify-menu {
+  position: fixed;
+  inset: auto;
+  width: min(320px, calc(100vw - 16px));
+  margin: 0;
+  padding: 14px 16px;
+  color: var(--ink);
+  font-size: 14px;
+}
+
+#notify-menu label {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 34px;
+}
+
+#notify-menu label.main {
+  font-size: 16px;
+  font-weight: 600;
+}
+
+#notify-menu input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+#notify-menu select {
+  margin-left: auto;
+  min-height: 32px;
+}
+
+#notify-menu p {
+  margin: 8px 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+#notify-menu p.error {
+  color: var(--error);
+}
+
+#notify-menu:popover-open {
+  animation: rise .2s var(--ease);
+}
+
+#themes:popover-open {
+  animation: rise .2s var(--ease);
+}
+
+/* 淺色主題：淺色的色塊加上外框才看得清楚 */
+[data-theme="mist"] :is(#scale i, td.temp i, .legend i, .bars i, .gauge i, .level) {
+  box-shadow: inset 0 0 0 1px #10273a59;
+}
+
+[data-theme="mist"] :is(.light, .strength)::before {
+  box-shadow: inset 0 0 0 1px #10273a59;
+}
+
+[data-theme="mist"] .icon {
+  filter: drop-shadow(0 0 1px #10273a99);
+}
+
+/* ---- 動畫 ---- */
+/* 切換分頁時淡入淡出，導覽底線滑到新的分頁 */
+@media (prefers-reduced-motion: no-preference) {
+  @view-transition {
+    navigation: auto;
+  }
+}
+
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: .22s;
+}
+
+::view-transition-group(nav-line) {
+  animation: .32s var(--ease);
+}
+
+/* 載入中：狀態列下方的流動光條 */
+.state,
+.loading #form {
+  position: relative;
+}
+
+.state:has(#refresh:disabled)::after,
+.loading #form::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -4px;
+  height: 2px;
+  border-radius: 1px;
+  background: linear-gradient(90deg, transparent, var(--ink), transparent) 150% 0 / 40% 100% no-repeat;
+  animation: loading 1s linear infinite;
+}
+
+@keyframes loading {
+  from {
+    background-position: -70% 0;
+  }
+
+  to {
+    background-position: 170% 0;
+  }
+}
+
+@keyframes fade {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes rise {
+  from {
+    opacity: 0;
+    translate: 0 10px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  ::before,
+  ::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}

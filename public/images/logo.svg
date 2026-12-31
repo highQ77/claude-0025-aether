@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" role="img" aria-label="微光氣象">
+  <!-- 海面升起的太陽；光暈是海浪紋的同心弧，越外圈越淡 -->
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1"><stop stop-color="#0b3f86"/><stop offset=".72" stop-color="#3f9be6"/></linearGradient>
+    <clipPath id="tile"><rect width="64" height="64" rx="15"/></clipPath>
+  </defs>
+  <g clip-path="url(#tile)">
+    <path fill="url(#sky)" d="M0 0h64v64H0z"/>
+    <g fill="none" stroke="#fff" stroke-width="4">
+      <circle cx="32" cy="41" r="19" opacity=".9"/>
+      <circle cx="32" cy="41" r="27.5" opacity=".45"/>
+    </g>
+    <circle cx="32" cy="41" r="12" fill="#ffc94d"/>
+    <path fill="#0a2f63" d="M-8 47q8 6.5 16 0t16 0 16 0 16 0 16 0v17H-8z"/>
+  </g>
+</svg>
