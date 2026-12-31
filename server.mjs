@@ -1,5 +1,5 @@
 import http from 'node:http';
-import { readFile, stat } from 'node:fs/promises';
+import { readFile, rename, stat, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 
 // 本機從 .env 讀取授權碼；部署平台沒有這個檔案，改用平台上設定的環境變數
@@ -126,6 +126,24 @@ async function fetchRadarFrame(time) {
   return cells;
 }
 
+// 累計訪客數，存成檔案，重新啟動後接著算；部署平台的檔案若不會保留，用 VISITS_FILE 指到永久磁碟
+const VISITS_FILE = process.env.VISITS_FILE || path.join(import.meta.dirname, 'visits.txt');
+let visits = Number(await readFile(VISITS_FILE, 'utf8').catch((err) => {
+  if (err.code === 'ENOENT') return 0;
+  throw err;
+}));
+if (!Number.isSafeInteger(visits) || visits < 0) throw new Error(`${VISITS_FILE} 的內容不是訪客數`);
+
+// 依序寫入，先寫暫存檔再換上，中途停止也不會留下壞掉的檔案
+let saving = Promise.resolve();
+function saveVisits() {
+  saving = saving.then(async () => {
+    await writeFile(`${VISITS_FILE}.tmp`, String(visits));
+    await rename(`${VISITS_FILE}.tmp`, VISITS_FILE);
+  }).catch((err) => console.error('訪客數無法存檔：', err));
+  return saving;
+}
+
 const server = http.createServer(async (req, res) => {
   const send = (status, body, type = 'application/json') => {
     res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` });
@@ -152,6 +170,15 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       return send(200, await readFile(full), type);
+    }
+
+    // GET 只讀取，POST 加一；同一個瀏覽器一天只算一次，由 about.js 判斷
+    if (pathname === '/api/visits' && (req.method === 'GET' || req.method === 'POST')) {
+      if (req.method === 'POST') {
+        visits++;
+        await saveVisits();
+      }
+      return send(200, JSON.stringify({ visits }));
     }
 
     if (req.method === 'GET' && pathname === '/api/radar') {

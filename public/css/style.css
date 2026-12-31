@@ -338,7 +338,8 @@ nav a[aria-current]::after {
   margin: 14px 0 0;
   font-size: 13px;
 }
-#about .makers {
+#about .makers,
+#about .visitors {
   margin: 0;
   font-size: 17px;
   font-weight: 600;
