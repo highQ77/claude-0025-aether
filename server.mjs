@@ -5,7 +5,6 @@ import path from 'node:path';
 process.loadEnvFile(path.join(import.meta.dirname, '.env'));
 
 const PORT = process.env.PORT || 3000;
-const LIST_PATH = path.join(import.meta.dirname, 'api.txt');
 const PUBLIC = path.join(import.meta.dirname, 'public');
 // 網址 → public/pages/ 裡的頁面
 const PAGES = {
@@ -25,7 +24,6 @@ const PAGES = {
   '/sea': 'sea.html',
   '/health': 'health.html',
   '/history': 'history.html',
-  '/data': 'data.html',
 };
 // 這幾個資料夾的檔案直接對外提供；檔名只允許英數、底線與連字號，無法跳到其他資料夾
 const ASSET = /^\/(?:css|js|data|images)\/(?:[\w-]+\/)*[\w-]+\.(css|js|json|svg|png)$/;
@@ -120,14 +118,6 @@ async function fetchRadarFrame(time) {
   return cells;
 }
 
-// 讀取 api.txt，每行格式：/v1/rest/datastore/<代碼> <名稱>
-async function readDatasets() {
-  const text = await readFile(LIST_PATH, 'utf8');
-  return [...text.matchAll(/^\S*\/datastore\/(\S+)[ \t]+(.+)$/gm)].map(
-    ([, id, name]) => ({ id, name: name.trim() }),
-  );
-}
-
 const server = http.createServer(async (req, res) => {
   const send = (status, body, type = 'application/json') => {
     res.writeHead(status, { 'Content-Type': `${type}; charset=utf-8` });
@@ -154,10 +144,6 @@ const server = http.createServer(async (req, res) => {
         return res.end();
       }
       return send(200, await readFile(full), type);
-    }
-
-    if (req.method === 'GET' && pathname === '/api/datasets') {
-      return send(200, JSON.stringify(await readDatasets()));
     }
 
     if (req.method === 'GET' && pathname === '/api/radar') {
