@@ -1,0 +1,15 @@
+{
+  "name": "aether",
+  "version": "1.0.0",
+  "description": "微光氣象：台灣氣象資訊網站",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "engines": {
+    "node": ">=20.12"
+  },
+  "scripts": {
+    "build": "find server.mjs public/js -type f -name '*js' | xargs -n 1 node --check",
+    "start": "node server.mjs"
+  }
+}
