@@ -2,9 +2,17 @@ import http from 'node:http';
 import { readFile, stat } from 'node:fs/promises';
 import path from 'node:path';
 
-process.loadEnvFile(path.join(import.meta.dirname, '.env'));
+// 本機從 .env 讀取授權碼；部署平台沒有這個檔案，改用平台上設定的環境變數
+try {
+  process.loadEnvFile(path.join(import.meta.dirname, '.env'));
+} catch (err) {
+  if (err.code !== 'ENOENT') throw err;
+}
+if (!process.env.CWA_API_KEY) console.warn('沒有設定 CWA_API_KEY，無法取得氣象資料');
 
 const PORT = process.env.PORT || 3000;
+// 本機只允許自己連線；Render（會自動設定 RENDER）需要對外開放
+const HOST = process.env.RENDER ? '0.0.0.0' : '127.0.0.1';
 const PUBLIC = path.join(import.meta.dirname, 'public');
 // 網址 → public/pages/ 裡的頁面
 const PAGES = {
@@ -190,6 +198,6 @@ const server = http.createServer(async (req, res) => {
   }
 });
 
-server.listen(PORT, '127.0.0.1', () => {
+server.listen(PORT, HOST, () => {
   console.log(`Server 已啟動：http://localhost:${PORT}`);
 });
