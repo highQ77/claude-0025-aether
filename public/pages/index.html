@@ -23,16 +23,17 @@
   .state { display: flex; align-items: center; gap: 12px; margin-left: auto; }
   .state label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 
-  main { flex: 1; display: grid; gap: 10px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(3, minmax(248px, auto)); }
+  main { flex: 1; display: grid; gap: 10px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto repeat(3, minmax(248px, auto)); }
   .card { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; animation: rise .5s var(--ease) calc(var(--i) * 60ms) backwards; }
-  .map { grid-area: 1 / 1 / 3 / 5; }
-  .local { grid-area: 1 / 5 / 2 / 10; }
-  .alerts { grid-area: 1 / 10 / 2 / 13; }
-  .tide { grid-area: 2 / 5 / 3 / 10; }
-  .typhoon { grid-area: 2 / 10 / 3 / 13; }
-  .rain { grid-area: 3 / 1 / 4 / 5; }
-  .uv { grid-area: 3 / 5 / 4 / 9; }
-  .quake { grid-area: 3 / 9 / 4 / 13; }
+  .windy { grid-area: 1 / 1 / 2 / 13; }
+  .map { grid-area: 2 / 1 / 4 / 5; }
+  .local { grid-area: 2 / 5 / 3 / 10; }
+  .alerts { grid-area: 2 / 10 / 3 / 13; }
+  .tide { grid-area: 3 / 5 / 4 / 10; }
+  .typhoon { grid-area: 3 / 10 / 4 / 13; }
+  .rain { grid-area: 4 / 1 / 5 / 5; }
+  .uv { grid-area: 4 / 5 / 5 / 9; }
+  .quake { grid-area: 4 / 9 / 5 / 13; }
 
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 8px; }
   .head h2 { font-size: 15px; }
@@ -49,6 +50,9 @@
   /* 載入中的佔位 */
   .body:empty::before { content: ""; flex: 1; border-radius: 10px; background: linear-gradient(90deg, var(--soft) 30%, var(--raised) 50%, var(--soft) 70%) 0 0 / 300% 100%; animation: shimmer 1.4s linear infinite; }
   @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
+
+  /* Windy 風場圖（外部網站嵌入） */
+  .windy iframe { display: block; width: 100%; height: 520px; border: 0; border-radius: 10px; background: var(--soft); }
 
   /* 縣市地圖 */
   .map .views { background: var(--soft); border: 1px solid var(--line); }
@@ -138,7 +142,8 @@
   @media (max-width: 1099px) {
     main { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(230px, auto); grid-auto-flow: dense; }
     .card { grid-area: auto; }
-    .local, .tide, .quake { grid-column: 1 / -1; }
+    .local, .tide, .quake, .windy { grid-column: 1 / -1; }
+    .windy { order: -3; }
     .local { order: -2; }
     .alerts { order: -1; }
     .map { grid-row: span 2; }
@@ -150,6 +155,7 @@
     .card { padding: 12px 14px 14px; }
     .tide { min-height: 260px; }
     #echo { min-height: 200px; }
+    .windy iframe { height: 420px; }
     nav { gap: 0 8px; }
     .state { flex-wrap: wrap; width: 100%; }
     .state #status { flex: 1 1 100%; }
@@ -246,7 +252,13 @@
   </div>
 
   <main>
-    <section class="card glass map" style="--i:0">
+    <section class="card glass windy" style="--i:0">
+      <div class="head"><h2>Windy 風場圖</h2><a href="https://www.windy.com/?23.700,121.000,7" target="_blank" rel="noopener">在 Windy 開啟</a></div>
+      <div class="body">
+        <iframe src="https://embed.windy.com/embed2.html?lat=23.7&amp;lon=121&amp;zoom=7&amp;level=surface&amp;overlay=wind&amp;product=ecmwf&amp;metricWind=m%2Fs&amp;metricTemp=%C2%B0C" title="Windy 台灣風場圖" loading="lazy"></iframe>
+      </div>
+    </section>
+    <section class="card glass map" style="--i:1">
       <div class="head">
         <h2>各縣市現況</h2>
         <div class="views" id="metrics" role="group" aria-label="地圖內容">
@@ -260,7 +272,7 @@
         <ul class="legend" id="legend"></ul>
       </div>
     </section>
-    <section class="card glass local" style="--i:1">
+    <section class="card glass local" style="--i:2">
       <div class="head"><h2 id="county-name"></h2><small id="sky" class="muted"></small>
         <div class="views" id="ranges" role="group" aria-label="預報長度">
           <button data-range="short" aria-pressed="true">36 小時</button>
@@ -272,7 +284,7 @@
         <div id="forecast"></div>
       </div>
     </section>
-    <section class="card glass alerts" style="--i:2">
+    <section class="card glass alerts" style="--i:3">
       <div class="head"><h2>天氣特報</h2><a href="/warning">查看特報</a></div>
       <div class="body" id="alerts" tabindex="0" aria-label="天氣特報清單"></div>
       <div class="care">
@@ -280,23 +292,23 @@
         <div id="care"><small>載入中</small></div>
       </div>
     </section>
-    <section class="card glass tide" style="--i:3">
+    <section class="card glass tide" style="--i:4">
       <div class="head"><h2>今日潮汐</h2><a href="/tide">查看潮汐</a></div>
       <div class="body" id="tide"></div>
     </section>
-    <section class="card glass typhoon" style="--i:4">
+    <section class="card glass typhoon" style="--i:5">
       <div class="head"><h2 id="storm-name">颱風</h2><a id="storm-link" href="/typhoon">查看路徑</a></div>
       <div class="body" id="typhoon"></div>
     </section>
-    <section class="card glass rain" style="--i:5">
+    <section class="card glass rain" style="--i:6">
       <div class="head"><h2>今日雨量前五名</h2><a href="/rain">雨量地圖</a></div>
       <div class="body" id="rain"></div>
     </section>
-    <section class="card glass uv" style="--i:6">
+    <section class="card glass uv" style="--i:7">
       <div class="head"><h2>紫外線指數</h2><a href="/uv">紫外線地圖</a></div>
       <div class="body" id="uv"></div>
     </section>
-    <section class="card glass quake" style="--i:7">
+    <section class="card glass quake" style="--i:8">
       <div class="head"><h2>最近地震</h2><a href="/quake">查看地震</a></div>
       <div class="body" id="quake"></div>
     </section>

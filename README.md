@@ -33,7 +33,7 @@
 
 | 網址 | 內容 |
 |---|---|
-| `/` | 總覽：所選縣市的天氣、特報、潮汐、雷達、雨量、紫外線、地震 |
+| `/` | 總覽：所選縣市的天氣、特報、潮汐、雷達、雨量、紫外線、地震、Windy 風場圖 |
 | `/forecast` | 鄉鎮預報：未來 3 天與 1 週，可比較常用地點 |
 | `/outlook` | 全台預報地圖：未來 3 天與 1 週 |
 | `/map` | 即時觀測：氣溫、風速、濕度、氣壓 |
@@ -86,7 +86,8 @@
 
 ## 資料來源
 
-- [中央氣象署氣象資料開放平臺](https://opendata.cwa.gov.tw/)：所有氣象資料
+- [中央氣象署氣象資料開放平臺](https://opendata.cwa.gov.tw/)：所有氣象資料（Windy 風場圖除外）
+- [Windy](https://www.windy.com/)：總覽頁嵌入的風場圖
 - [內政部國土測繪中心](https://maps.nlsc.gov.tw/)：地圖底圖、縣市與鄉鎮界線
 - [Natural Earth](https://www.naturalearthdata.com/)：海岸線
 
