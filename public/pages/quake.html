@@ -49,6 +49,8 @@
   .facts dt { color: var(--muted); font-size: 13px; }
   .facts dd { margin: 0; font-size: 24px; font-weight: 300; line-height: 1.3; font-variant-numeric: tabular-nums; }
   .facts small { font-size: 14px; }
+  .foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 16px; margin-top: 8px; }
+  #language { min-height: 30px; padding: 0 12px; font-size: 13px; }
   #counties { display: flex; flex-wrap: wrap; gap: 6px 16px; margin: 12px 0 0; padding: 0; list-style: none; font-size: 14px; }
   #counties li { display: flex; align-items: center; gap: 6px; }
 
@@ -100,13 +102,16 @@
         <p id="relative"></p>
       </div>
       <dl class="facts">
-        <div><dt>芮氏規模</dt><dd id="magnitude"></dd></div>
-        <div><dt>深度</dt><dd><span id="depth"></span> <small>公里</small></dd></div>
-        <div><dt>最大震度</dt><dd id="intensity"></dd></div>
+        <div><dt data-en="Magnitude">芮氏規模</dt><dd id="magnitude"></dd></div>
+        <div><dt data-en="Depth">深度</dt><dd><span id="depth"></span> <small data-en="km">公里</small></dd></div>
+        <div><dt data-en="Max intensity">最大震度</dt><dd id="intensity"></dd></div>
       </dl>
     </div>
     <ul id="counties" aria-label="各縣市最大震度"></ul>
-    <p>此為震後報告，不是即時警報。<a id="report" target="_blank" rel="noopener">查看氣象署完整報告</a></p>
+    <div class="foot">
+      <p><span data-en="This is a post-earthquake report, not a live alert. ">此為震後報告，不是即時警報。</span><a id="report" target="_blank" rel="noopener" data-en="Full CWA report">查看氣象署完整報告</a></p>
+      <button id="language" lang="en">English</button>
+    </div>
   </section>
 
   <aside class="panel" aria-label="地震清單">
@@ -132,7 +137,7 @@
   integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
 <script type="module">
   import { cssColor, el } from '/js/sources/stations.js';
-  import { LEVELS, fetchQuakes } from '/js/sources/quakes.js';
+  import { ENGLISH_COUNTIES, LEVELS, fetchEnglish, fetchQuakes } from '/js/sources/quakes.js';
   import { STATES, activeEvent, fetchTsunamis, stateOf } from '/js/sources/tsunamis.js';
   import { createBaseMap, fitHome, flyHome, reducedMotion, viewPadding } from '/js/map/basemap.js';
   import { createViews } from '/js/map/views.js';
@@ -291,6 +296,54 @@
     });
   }
 
+  // ---- 英文報告：只切換詳情，第一次切換時才載入 ----
+  let english = localStorage.getItem('quake-language') === 'en';
+  let reports = new Map();
+  for (const node of document.querySelectorAll('[data-en]')) node.dataset.zh = node.textContent;
+  const englishLevel = (level) => LEVELS[level].name.replace('弱', ' Lower').replace('強', ' Upper');
+
+  function translate(q) {
+    const report = english ? reports.get(q.id) : undefined; // 沒有英文報告時維持中文
+    $('detail').lang = report ? 'en' : 'zh-Hant';
+    for (const node of document.querySelectorAll('[data-en]')) node.textContent = report ? node.dataset.en : node.dataset.zh;
+    $('language').textContent = english ? '中文' : 'English';
+    $('language').lang = english ? 'zh-Hant' : 'en';
+    if (!report) return;
+    $('place').textContent = report.relative;
+    $('when').textContent = `${q.time} (Taiwan time)`;
+    $('relative').textContent = report.content;
+    $('intensity').replaceChildren(englishLevel(q.level));
+    $('counties').replaceChildren(...q.counties.map((c) => {
+      const tag = levelTag(c.level);
+      tag.textContent = englishLevel(c.level);
+      const item = el('li', '');
+      item.append(tag, ENGLISH_COUNTIES[c.name] ?? c.name);
+      return item;
+    }));
+    if (report.web) $('report').href = report.web;
+  }
+
+  async function loadEnglish() {
+    if (!english || quakes.every((q) => reports.has(q.id))) return;
+    try {
+      reports = await fetchEnglish();
+      if (current) showDetail();
+    } catch (err) {
+      if (!reports.size) english = false; // 沒有英文可顯示，按鈕要回到可以再切換的狀態
+      if (current) showDetail();
+      setStatus(`英文報告載入失敗：${err.message}`, true);
+    }
+  }
+
+  $('language').addEventListener('click', async () => {
+    english = !english;
+    localStorage.setItem('quake-language', english ? 'en' : 'zh');
+    $('language').disabled = true;
+    await loadEnglish();
+    showDetail();
+    $('language').disabled = false;
+  });
+
   function showDetail() {
     const q = current;
     $('detail').hidden = false;
@@ -307,6 +360,7 @@
     }));
     $('report').hidden = !q.web;
     if (q.web) $('report').href = q.web;
+    translate(q);
   }
 
   function markSelected() {
@@ -378,6 +432,7 @@
       if (firstLoad) fitHome(map); // 詳情出現後地圖變矮，需要重新置中
       intro();
       setStatus(`最近 ${quakes.length} 筆，${quakes.at(-1).time.slice(5, 10)} 至 ${quakes[0].time.slice(5, 10)}`);
+      loadEnglish();
     } catch (err) {
       setStatus('更新失敗：' + err.message, true);
     } finally {

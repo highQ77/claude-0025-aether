@@ -57,8 +57,8 @@ const number = (text) => {
 };
 
 // 回傳 Map：鄉鎮名稱 → { 要素名稱: [{ time, end, ...數值 }] }
-async function fetchTowns(id, params) {
-  const [{ Location }] = (await fetchRecords(id, params)).Locations;
+const fetchTowns = async (id, params) => readTowns((await fetchRecords(id, params)).Locations[0].Location);
+function readTowns(Location) {
   return new Map(Location.map(({ LocationName, WeatherElement }) => [normalize(LocationName),
     Object.fromEntries(WeatherElement.map(({ ElementName, Time }) => [ElementName, Time.map((t) => ({
       start: t.DataTime ?? t.StartTime,
@@ -88,6 +88,43 @@ export async function fetchHourly(county) {
       rains: e['3小時降雨機率'].map(({ time, end, ProbabilityOfPrecipitation }) => ({ time, end, value: number(ProbabilityOfPrecipitation) })),
     }];
   }));
+}
+
+// 跨縣市比較幾個鄉鎮的未來 3 天，一次最多 5 個地點
+// places: [{ county, town }]；回傳同順序的 [{ county, town, days: [{ date, text, low, high, rain }] }]，查不到的地點 days 為空
+export const MAX_PLACES = 5;
+export async function fetchPlaces(places) {
+  const unique = (list) => [...new Set(list)].join(',');
+  const { Locations } = await fetchRecords('F-D0047-093', {
+    locationId: unique(places.map((p) => idOf(p.county, false))),
+    LocationName: unique(places.map((p) => p.town)),
+    ElementName: '溫度,3小時降雨機率,天氣現象',
+  });
+  // 不同縣市可能有同名的鄉鎮，要連縣市一起比對
+  const counties = new Map(Locations.map((l) => [normalize(l.LocationsName), readTowns(l.Location)]));
+  return places.map(({ county, town }) => {
+    const e = counties.get(county)?.get(town);
+    const days = new Map();
+    const add = (list, key, field) => {
+      for (const item of list ?? []) {
+        const date = item.start.slice(0, 10);
+        if (!days.has(date)) days.set(date, { temps: [], rains: [], texts: [] });
+        days.get(date)[field].push(item[key]);
+      }
+    };
+    add(e?.['溫度'], 'Temperature', 'temps');
+    add(e?.['3小時降雨機率'], 'ProbabilityOfPrecipitation', 'rains');
+    add(e?.['天氣現象'], 'Weather', 'texts');
+    return {
+      county, town,
+      days: [...days].map(([date, { temps, rains, texts }]) => {
+        const [t, r] = [temps, rains].map((list) => list.map(number).filter((v) => v !== null));
+        // 以當天出現最多次的天氣代表
+        const text = texts.toSorted((a, b) => texts.filter((x) => x === b).length - texts.filter((x) => x === a).length)[0] ?? '';
+        return { date, text, low: t.length ? Math.min(...t) : null, high: t.length ? Math.max(...t) : null, rain: r.length ? Math.max(...r) : null };
+      }),
+    };
+  });
 }
 
 // 每 12 小時一段：{ start, night, text, low, high, rain, uv }

@@ -17,7 +17,16 @@
   nav { gap: 0 11px; }
   .now { grid-column: span 4; gap: 14px; }
   .hourly { grid-column: span 8; }
-  .week { grid-column: 1 / -1; }
+  .week, .places { grid-column: 1 / -1; }
+  .scroll { overflow-x: auto; scrollbar-width: thin; }
+  #places { width: 100%; border-collapse: collapse; font-size: 14px; font-variant-numeric: tabular-nums; }
+  #places :is(th, td) { padding: 6px 16px 6px 0; border-top: 1px solid var(--line); text-align: left; white-space: nowrap; }
+  #places thead th { border: 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+  #places .cell { display: flex; align-items: center; gap: 8px; }
+  #places .icon { flex: none; width: 32px; height: 32px; }
+  #places small { display: block; }
+  #places button { min-height: 30px; padding: 0 10px; font-size: 14px; }
+  #places tbody th button { border: 0; padding: 0; background: none; text-decoration: underline; text-underline-offset: 3px; }
   .first { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 18px; }
   .first .icon { width: 72px; height: 72px; }
   .care { margin-top: auto; padding-top: 12px; border-top: 1px solid var(--line); }
@@ -101,6 +110,11 @@
       <div class="chart" id="rain-chart"></div>
       <details class="tables"><summary>以表格查看</summary><div><table id="table"></table></div></details>
     </section>
+    <section class="card glass places">
+      <div class="head"><h2>常用地點</h2><button id="add-place" disabled>加入目前地點</button></div>
+      <div class="scroll"><table id="places" hidden></table></div>
+      <p class="muted" id="places-note"></p>
+    </section>
     <section class="card glass week">
       <div class="head"><h2>未來 1 週</h2><small>晚上的預報到隔天早上 6 時</small></div>
       <ul class="days" id="days"></ul>
@@ -112,7 +126,7 @@
   import { DAY, clock, dateOf, dayStart, normalize, shortDate, shortTime } from '/js/common.js';
   import { closest, drawChart, fillTable, onResize } from '/js/ui/chart.js';
   import { INDEXES, LEVELS, fetchHealth } from '/js/sources/health.js';
-  import { COUNTIES, dayName, fetchHourly, fetchSky, fetchWeekly, weatherIcon } from '/js/sources/weather.js';
+  import { COUNTIES, MAX_PLACES, dayName, fetchHourly, fetchPlaces, fetchSky, fetchWeekly, weatherIcon } from '/js/sources/weather.js';
 
   const REFRESH_MS = 30 * 60 * 1000;
   const $ = (id) => document.getElementById(id);
@@ -254,6 +268,7 @@
   }
 
   function show() {
+    showAdd();
     showNow();
     showCare();
     drawHourly();
@@ -269,6 +284,104 @@
     localStorage.setItem('town', town);
   }
 
+  // ---- 常用地點：存在這個瀏覽器，跨縣市比較未來 3 天 ----
+  const PLACES_NOTE = `可加入最多 ${MAX_PLACES} 個不同縣市的鄉鎮，一起比較未來 3 天的天氣。`;
+  const samePlace = (a) => (b) => a.county === b.county && a.town === b.town;
+  let places = [];
+  try {
+    places = JSON.parse(localStorage.getItem('places') ?? '[]')
+      .filter((p) => COUNTIES.includes(p?.county) && typeof p.town === 'string').slice(0, MAX_PLACES);
+  } catch { /* 內容損毀時當成沒有 */ }
+
+  function showAdd() {
+    const added = places.some(samePlace({ county, town }));
+    const full = places.length >= MAX_PLACES;
+    $('add-place').disabled = !$('town').value || added || full;
+    $('add-place').textContent = added ? '目前地點已加入' : full ? `已達 ${MAX_PLACES} 個` : `加入${county}${$('town').value}`;
+  }
+
+  function savePlaces(next) {
+    places = next;
+    localStorage.setItem('places', JSON.stringify(places));
+    showAdd();
+    return loadPlaces();
+  }
+
+  function goTo(place) {
+    const changed = county !== place.county;
+    ({ county, town } = place);
+    localStorage.setItem('county', county);
+    localStorage.setItem('town', town);
+    $('county').value = county;
+    if (changed) load(true);
+    else {
+      $('town').value = town;
+      show();
+    }
+    document.querySelector('.now').scrollIntoView({ block: 'nearest' });
+  }
+
+  function fillPlaces(list) {
+    const dates = [...new Set(list.flatMap((p) => p.days.map((d) => d.date)))].sort().slice(0, 4);
+    const head = el('tr', '');
+    head.append(el('th', '地點'), ...dates.map((date) => el('th', `${dayName(date)}（${weekday.format(dayStart(date))}）`)), el('th', ''));
+    const thead = el('thead', '');
+    thead.append(head);
+    const body = el('tbody', '');
+    body.append(...list.map((place) => {
+      const name = el('th', '');
+      const open = el('button', `${place.county}${place.town}`);
+      open.addEventListener('click', () => goTo({ county: place.county, town: place.town }));
+      name.append(open);
+      const cells = dates.map((date) => {
+        const day = place.days.find((d) => d.date === date);
+        const cell = el('td', day ? '' : '–');
+        if (!day) return cell;
+        const text = el('span', day.low === day.high ? degrees(day.low) : `${day.low}–${day.high}°`);
+        text.append(el('small', `${day.text}，降雨 ${percent(day.rain)}`));
+        const box = el('div', '', 'cell');
+        box.append(weatherIcon(day.text, false), text);
+        cell.append(box);
+        return cell;
+      });
+      const remove = el('button', '移除');
+      remove.ariaLabel = `移除${place.county}${place.town}`;
+      remove.addEventListener('click', () => savePlaces(places.filter((p) => !samePlace(place)(p))));
+      const last = el('td', '');
+      last.append(remove);
+      const row = el('tr', '');
+      row.append(name, ...cells, last);
+      return row;
+    }));
+    $('places').replaceChildren(thead, body);
+  }
+
+  let placesRequest = 0;
+  async function loadPlaces() {
+    const mine = ++placesRequest;
+    $('places-note').className = 'muted';
+    if (!places.length) {
+      $('places').hidden = true;
+      $('places-note').textContent = PLACES_NOTE;
+      return;
+    }
+    try {
+      const list = await fetchPlaces(places);
+      if (mine !== placesRequest) return;
+      fillPlaces(list);
+      $('places').hidden = false;
+      $('places-note').textContent = '今天只包含最新預報開始後的時段；降雨機率取當天最高。';
+    } catch (err) {
+      if (mine !== placesRequest) return;
+      console.warn(`常用地點載入失敗：${err.message}`);
+      // 保留清單，仍然可以移除或切換
+      fillPlaces(places.map((p) => ({ ...p, days: [] })));
+      $('places').hidden = false;
+      $('places-note').textContent = '常用地點的預報載入失敗，請按「更新」再試。';
+      $('places-note').className = 'error';
+    }
+  }
+
   const fetchCare = (name) => Promise.all(Object.keys(INDEXES).map(async (key) => ({ key, ...await fetchHealth(key, name) })));
 
   // 各項資料各自載入；更換縣市後，較慢回來的舊結果不會蓋掉新的
@@ -280,6 +393,7 @@
       for (const id of ['first', 'facts', 'temp-chart', 'rain-chart', 'days', 'table', 'town', 'care']) $(id).replaceChildren();
       $('place').textContent = county;
       $('time').textContent = '';
+      showAdd();
     }
     $('refresh').disabled = true;
     setStatus('更新中…');
@@ -318,9 +432,12 @@
     show();
   });
   onResize($('temp-chart'), drawHourly);
-  $('refresh').addEventListener('click', () => load(false));
-  setInterval(() => load(false), REFRESH_MS);
+  $('add-place').addEventListener('click', () => savePlaces([...places, { county, town }]));
+  const reload = () => { load(false); loadPlaces(); };
+  $('refresh').addEventListener('click', reload);
+  setInterval(reload, REFRESH_MS);
   load(true);
+  loadPlaces();
 </script>
 </body>
 </html>

@@ -53,6 +53,22 @@ function parse(q, type) {
   };
 }
 
+// 英文報告：發生時間（與中文報告的 id 相同）→ { content, relative, web }
+export async function fetchEnglish() {
+  const lists = await Promise.all(['E-A0015-002', 'E-A0016-002'].map(async (id) => (await fetchRecords(id)).Earthquake));
+  return new Map(lists.flat().map((q) => [q.EarthquakeInfo.OriginTime, {
+    content: q.ReportContent,
+    relative: q.EarthquakeInfo.Epicenter.Location,
+    web: q.Web?.startsWith('https://scweb.cwa.gov.tw/') ? q.Web : null,
+  }]));
+}
+export const ENGLISH_COUNTIES = {
+  基隆市: 'Keelung City', 臺北市: 'Taipei City', 新北市: 'New Taipei City', 桃園市: 'Taoyuan City', 新竹市: 'Hsinchu City', 新竹縣: 'Hsinchu County',
+  苗栗縣: 'Miaoli County', 臺中市: 'Taichung City', 彰化縣: 'Changhua County', 南投縣: 'Nantou County', 雲林縣: 'Yunlin County', 嘉義市: 'Chiayi City',
+  嘉義縣: 'Chiayi County', 臺南市: 'Tainan City', 高雄市: 'Kaohsiung City', 屏東縣: 'Pingtung County', 宜蘭縣: 'Yilan County', 花蓮縣: 'Hualien County',
+  臺東縣: 'Taitung County', 澎湖縣: 'Penghu County', 金門縣: 'Kinmen County', 連江縣: 'Lienchiang County',
+};
+
 // 顯著有感與小區域地震，由新到舊
 export async function fetchQuakes() {
   const lists = await Promise.all(DATASETS.map(async ({ id, kind }) =>

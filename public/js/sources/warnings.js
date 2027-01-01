@@ -10,6 +10,7 @@ const DATASETS = [
   { id: 'W-C0033-005', name: '高溫' },
 ];
 const COUNTY_DATASET = 'W-C0033-001'; // 各縣市目前特報，用來檢查上面有沒有遺漏
+const CONTENT_DATASET = 'W-C0033-002'; // 所有目前特報的全文，用來補上遺漏項目的內容
 
 export const LIGHTS = {
   黃色: { rank: 1, color: '#f7d154' },
@@ -79,6 +80,23 @@ function findMissing(records, current) {
   return [...missing.values()].filter(isCurrent);
 }
 
+// 補上遺漏項目的全文；載入失敗時保留「請見氣象署網站」
+async function addContents(missing) {
+  if (!missing.length) return missing;
+  try {
+    const records = [(await fetchRecords(CONTENT_DATASET)).record].flat().filter(Boolean);
+    for (const w of missing) {
+      const texts = records.filter(({ datasetInfo, hazardConditions }) => datasetInfo?.datasetDescription === w.name
+        || [hazardConditions?.hazards?.hazard].flat().some((h) => h && h.info.phenomena + h.info.significance === w.name))
+        .map(({ contents }) => contents?.content?.contentText?.trim()).filter(Boolean);
+      if (texts.length) w.sections = [...new Set(texts)].map((text) => ({ text: text.replace(/\n\s*\n/g, '\n') }));
+    }
+  } catch (err) {
+    console.warn(`特報全文載入失敗：${err.message}`);
+  }
+  return missing;
+}
+
 export function period(w) {
   if (w.cancelled) return `已於 ${shortTime(w.start)} 解除`;
   if (w.state === 'ended') return `已於 ${shortTime(w.end)} 結束`;
@@ -96,7 +114,7 @@ export async function fetchWarnings() {
   const warnings = results.flatMap((result, i) => (result.status === 'rejected' ? []
     : [result.value.info].flat().filter(Boolean).map((info) => parseWarning(info, DATASETS[i].id))));
   if (countyResult.status === 'fulfilled') {
-    warnings.push(...findMissing(countyResult.value, warnings.filter(isCurrent)));
+    warnings.push(...await addContents(findMissing(countyResult.value, warnings.filter(isCurrent))));
   }
   // 目前的依燈號高低排列，已結束的由近到遠
   warnings.sort((a, b) => isCurrent(b) - isCurrent(a)
