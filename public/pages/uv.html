@@ -28,6 +28,16 @@
 <script type="module" src="/js/ui/sprite.js"></script>
 <script type="module" src="/js/ui/about.js"></script>
 <style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .detail { grid-area: detail; min-width: 0; padding: 12px 24px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 20px; }
+  .detail h2 { font-size: 16px; }
+  .detail p { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+  #ozone-chart { height: 140px; }
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 62dvh "panel" auto "detail" auto / minmax(0, 1fr); }
+    .detail { padding: 14px 16px; background: var(--panel); border-top: 1px solid var(--line); }
+  }
   .extremes > div { display: grid; align-content: start; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
   #scale { grid-template-columns: repeat(5, 1fr); }
   #advice { margin: 0 0 16px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
@@ -44,6 +54,7 @@
       <a href="/map">觀測</a>
       <a href="/rain">雨量</a>
       <a href="/radar">雷達</a>
+      <a href="/lightning">閃電</a>
       <a href="/uv" aria-current="page">紫外線</a>
       <a href="/warning">特報</a>
       <a href="/typhoon">颱風</a>
@@ -64,6 +75,19 @@
     <div id="map"></div>
     <div class="tools"><button id="reset">重設視角</button></div>
   </main>
+
+  <section class="detail" id="ozone" aria-label="臭氧總量" hidden>
+    <div class="detail-head">
+      <h2 id="ozone-title"></h2>
+      <div class="keys">
+        <span><i style="--c:var(--falling)"></i>月平均</span>
+        <span><i class="dash" style="--c:var(--ink)"></i>歷年平均</span>
+        <span><i class="block" style="--c:color-mix(in srgb, var(--falling) 35%, transparent)"></i>歷年最低到最高</span>
+      </div>
+    </div>
+    <div class="chart" id="ozone-chart"></div>
+    <p>單位 DU。臭氧層會吸收紫外線，總量越少，到達地面的紫外線越強。</p>
+  </section>
 
   <aside class="panel" aria-label="紫外線資訊">
     <div class="extremes">
@@ -88,7 +112,9 @@
 <script type="module">
   import { REFRESH_MS, el } from '/js/sources/stations.js';
   import { LEVELS, fetchUV, levelOf } from '/js/sources/uv.js';
-  import { createBaseMap, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
+  import { fetchOzone } from '/js/sources/ozone.js';
+  import { drawChart, onResize } from '/js/ui/chart.js';
+  import { createBaseMap, fitHome, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
   import { createViews } from '/js/map/views.js';
   import { countTo, intro } from '/js/ui/effects.js';
 
@@ -249,11 +275,51 @@
     }
   }
 
+  // ---- 臭氧總量 ----
+  let ozone;
+
+  function drawOzone() {
+    if (!ozone) return;
+    const at = (key) => ozone.map((m, i) => [i + 0.5, m[key]]);
+    const text = (m) => `${m.year} 年 ${m.month} 月　${m.value ?? '–'} DU　歷年平均 ${m.mean ?? '–'}`;
+    drawChart($('ozone-chart'), {
+      start: 0, end: ozone.length,
+      ticks: ozone.flatMap((m, i) => (i % 3 === 0 ? [[i + 0.5, `${m.year}/${m.month}`]] : [])),
+      label: `臺北站每月臭氧總量：${ozone.map((m) => `${m.year} 年 ${m.month} 月 ${m.value ?? '沒有資料'}`).join('，')}`,
+      band: { color: 'var(--falling)', points: ozone.flatMap((m, i) => (m.low === null || m.high === null ? [] : [[i + 0.5, m.low, m.high]])) },
+      lines: [
+        { color: 'var(--ink)', dashed: true, points: at('mean') },
+        { color: 'var(--falling)', points: at('value') },
+      ],
+      read(x) {
+        const i = Math.max(0, Math.min(ozone.length - 1, Math.floor(x)));
+        return { x: i + 0.5, text: text(ozone[i]) };
+      },
+    });
+  }
+
+  // 每月才更新一次，不跟著定時更新；失敗時不影響紫外線
+  async function loadOzone() {
+    try {
+      ozone = await fetchOzone();
+      const last = ozone.at(-1);
+      const firstLoad = $('ozone').hidden;
+      $('ozone-title').textContent = `臺北臭氧總量：${last.year} 年 ${last.month} 月 ${last.value} DU`;
+      $('ozone').hidden = false;
+      if (firstLoad) fitHome(map); // 圖表出現後地圖變矮，需要重新置中
+      drawOzone();
+    } catch (err) {
+      console.warn(`臭氧總量載入失敗：${err.message}`);
+    }
+  }
+
+  onResize($('ozone-chart'), drawOzone);
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));
-  $('refresh').addEventListener('click', load);
+  $('refresh').addEventListener('click', () => { load(); loadOzone(); });
   $('search').addEventListener('input', filterTable);
   setInterval(load, REFRESH_MS);
   load();
+  loadOzone();
 </script>
 </body>
 </html>

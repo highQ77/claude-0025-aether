@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>全台一週預報｜微光氣象</title>
+<title>全台預報｜微光氣象</title>
 <link rel="icon" type="image/svg+xml" href="/images/logo.svg">
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
   integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
@@ -45,6 +45,8 @@
   .days li[aria-current] { box-shadow: inset 0 0 0 2px var(--accent); }
   .days small { color: var(--muted); font-size: 13px; }
   .days .icon { width: 38px; height: 38px; }
+  .days.hours { display: flex; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; scrollbar-color: var(--thumb) transparent; }
+  .days.hours li { flex: 0 0 74px; }
   @media (max-width: 760px) {
     body { grid: "head" auto "stage" 56dvh "detail" auto "panel" auto / minmax(0, 1fr); }
     .detail { padding: 14px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
@@ -62,6 +64,7 @@
       <a href="/map">觀測</a>
       <a href="/rain">雨量</a>
       <a href="/radar">雷達</a>
+      <a href="/lightning">閃電</a>
       <a href="/uv">紫外線</a>
       <a href="/warning">特報</a>
       <a href="/typhoon">颱風</a>
@@ -71,7 +74,7 @@
       <a href="/health">健康</a>
       <a href="/history">歷史</a>
     </nav>
-    <h1>全台一週預報</h1>
+    <h1>全台預報</h1>
     <div class="state">
       <p id="status" role="status"></p>
       <button id="refresh">更新</button>
@@ -83,13 +86,14 @@
     <div class="tools"><button id="reset">重設視角</button></div>
   </main>
 
-  <section class="detail" id="detail" aria-label="縣市一週預報" hidden>
+  <section class="detail" id="detail" aria-label="縣市預報" hidden>
     <div class="detail-head"><h2 id="name"></h2><a id="more" href="/forecast">查看鄉鎮預報</a></div>
     <ul class="days" id="days"></ul>
   </section>
 
   <aside class="panel" aria-label="各縣市預報">
     <div class="tabs" role="navigation" aria-label="預報範圍"><a href="/forecast">鄉鎮</a><a href="/outlook" aria-current="page">全台</a></div>
+    <div class="views" id="modes" role="group" aria-label="預報長度"></div>
     <div class="when">
       <button id="prev" aria-label="前一個時段">←</button>
       <select id="period" aria-label="預報時段"></select>
@@ -111,7 +115,7 @@
 <script type="module">
   import { LEVELS as TEMPS, el } from '/js/sources/stations.js';
   import { dateOf, dayStart, normalize, shortDate, shortTime } from '/js/common.js';
-  import { COUNTIES, byDay, dayName, fetchNational, weatherIcon } from '/js/sources/weather.js';
+  import { COUNTIES, byDay, dayName, fetchNational, fetchNationalHourly, weatherIcon } from '/js/sources/weather.js';
   import { createBaseMap, fitHome, flyHome, reducedMotion } from '/js/map/basemap.js';
   import { createViews } from '/js/map/views.js';
   import { intro } from '/js/ui/effects.js';
@@ -125,10 +129,16 @@
     { below: 80, label: '60+', bg: '#2b74b3', ink: '#fff' },
     { below: Infinity, label: '≥80', bg: '#5b46a8', ink: '#fff' },
   ];
+  const MODES = {
+    hours: { name: '未來 3 天', fetch: fetchNationalHourly, metrics: ['temp', 'feel', 'rain'], rain: 3 },
+    week: { name: '未來 1 週', fetch: fetchNational, metrics: ['high', 'low', 'rain'], rain: 12 },
+  };
   const METRICS = {
+    temp: { name: '氣溫', unit: '°', levels: TEMPS, height: (v) => v * 0.12, note: '高度代表氣溫。' },
+    feel: { name: '體感溫度', unit: '°', levels: TEMPS, height: (v) => v * 0.12, note: '高度代表體感溫度。' },
     high: { name: '最高溫', unit: '°', levels: TEMPS, height: (v) => v * 0.12, note: '高度代表最高溫。' },
     low: { name: '最低溫', unit: '°', levels: TEMPS, height: (v) => v * 0.12, note: '高度代表最低溫。' },
-    rain: { name: '降雨機率', unit: '%', levels: RAINS, height: (v) => v * 0.04, note: '高度代表 12 小時降雨機率。' },
+    rain: { name: '降雨機率', unit: '%', levels: RAINS, height: (v) => v * 0.04, note: '高度代表降雨機率。' },
   };
   // 標籤位置：面積小或相鄰太近的縣市往海上移，才不會重疊
   const LABELS = {
@@ -146,6 +156,7 @@
   const weekday = new Intl.DateTimeFormat('zh-TW', { timeZone: 'Asia/Taipei', weekday: 'short' });
   const saved = localStorage.getItem('county'); // 與總覽、鄉鎮預報共用
   let county = COUNTIES.includes(saved) ? saved : '臺北市';
+  let mode = 'week';
   let metric = 'high';
   let data; // 縣市名稱 → 各時段
   let starts = []; // 所有時段的開始時間
@@ -156,12 +167,13 @@
   const levelIn = (value) => (value === null || value === undefined ? NO_DATA : METRICS[metric].levels.find((level) => value < level.below));
   const labelOf = (time) => {
     const date = time.slice(0, 10);
+    if (mode === 'hours') return `${dayName(date)} ${time.slice(11, 16)}（${weekday.format(dayStart(date))}）`;
     const hour = Number(time.slice(11, 13));
     const part = hour < 6 ? '凌晨' : hour < 12 ? '白天' : hour < 18 ? '下午' : '晚上';
     return `${dayName(date)}${part}（${weekday.format(dayStart(date))}）`;
   };
   const textOf = (value) => (value === null || value === undefined ? '–' : `${value}${METRICS[metric].unit}`);
-  const range = (p) => `${p.low}–${p.high}°`;
+  const range = (p) => (p.low === null ? '–' : p.low === p.high ? `${p.low}°` : `${p.low}–${p.high}°`);
   const chance = (value) => (value === null ? '–' : `${value}%`);
 
   // ---- 地圖 ----
@@ -181,7 +193,8 @@
   function tip(name) {
     const p = at(name);
     const box = el('div', '');
-    box.append(el('strong', name), el('div', p.text), el('div', `${range(p)}，降雨機率 ${p.rain === null ? '尚無預報' : `${p.rain}%`}`));
+    box.append(el('strong', name), el('div', p.text), el('div', `${range(p)}，${MODES[mode].rain} 小時降雨機率 ${p.rain === null ? '尚無預報' : `${p.rain}%`}`));
+    if (mode === 'hours' && p.feel !== null) box.append(el('div', `體感溫度 ${p.feel}°`));
     return box;
   }
 
@@ -261,10 +274,34 @@
     }));
   }
 
+  // 未來 3 天：每 3 小時一格，左右捲動
+  function showHours() {
+    const list = $('days');
+    const { scrollLeft } = list;
+    list.replaceChildren(...data.get(county).map((p) => {
+      const date = p.start.slice(0, 10);
+      const item = el('li', '');
+      if (p.start === start) item.setAttribute('aria-current', 'time');
+      item.title = `${p.text}，體感 ${p.feel ?? '–'}°`;
+      item.append(el('small', dayName(date)), el('span', p.start.slice(11, 16)), weatherIcon(p.text, p.night),
+        el('span', p.temp === null ? '–' : `${p.temp}°`), el('small', `降雨 ${chance(p.rain)}`));
+      return item;
+    }));
+    // 保持原本的捲動位置，選取的時段在畫面外才捲過去
+    list.scrollLeft = scrollLeft;
+    const current = list.querySelector('[aria-current]');
+    if (!current) return;
+    const [box, view] = [current.getBoundingClientRect(), list.getBoundingClientRect()];
+    if (box.left < view.left || box.right > view.right) list.scrollLeft += box.left - view.left;
+  }
+
   function showCounty() {
-    const days = byDay(data.get(county) ?? []);
     $('detail').hidden = false;
-    $('name').textContent = `${county}未來 1 週`;
+    $('name').textContent = `${county}${MODES[mode].name}`;
+    $('days').classList.toggle('hours', mode === 'hours');
+    $('days').tabIndex = mode === 'hours' ? 0 : -1; // 可以用鍵盤左右捲動
+    if (mode === 'hours') return showHours();
+    const days = byDay(data.get(county) ?? []);
     $('days').style.setProperty('--days', days.length);
     $('days').replaceChildren(...days.map(({ date, periods }) => {
       const day = periods.find((p) => !p.night) ?? periods[0];
@@ -285,6 +322,7 @@
   }
 
   function show() {
+    for (const button of $('modes').children) button.setAttribute('aria-pressed', button.dataset.mode === mode);
     for (const button of $('metrics').children) button.setAttribute('aria-pressed', button.dataset.metric === metric);
     if (!data) return;
     const i = starts.indexOf(start);
@@ -307,15 +345,35 @@
     document.querySelector('.stage').scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
   }
 
-  async function load() {
+  function fillMetrics() {
+    $('metrics').replaceChildren(...MODES[mode].metrics.map((key) => {
+      const button = el('button', METRICS[key].name);
+      button.dataset.metric = key;
+      button.setAttribute('aria-pressed', key === metric);
+      button.addEventListener('click', () => { metric = key; show(); });
+      return button;
+    }));
+  }
+
+  // wanted：要顯示的預報長度；載入成功才切換，失敗時保留原本的畫面
+  let request = 0;
+  async function load(wanted = mode) {
+    const mine = ++request;
     $('refresh').disabled = true;
     setStatus('更新中…');
     try {
-      const [next] = await Promise.all([fetchNational(), shapesReady]);
+      const [next] = await Promise.all([MODES[wanted].fetch(), shapesReady]);
+      if (mine !== request) return;
       const first = next.values().next().value;
       if (!first?.length) throw new Error('目前沒有預報資料');
       data = next;
       starts = first.map((p) => p.start);
+      if (wanted !== mode) {
+        mode = wanted;
+        if (!MODES[mode].metrics.includes(metric)) [metric] = MODES[mode].metrics;
+        fillMetrics();
+        start = starts.findLast((time) => time <= start); // 停在原本的時間附近
+      }
       if (!starts.includes(start)) [start] = starts;
       $('period').replaceChildren(...starts.map((time) => new Option(labelOf(time), time)));
       const firstLoad = $('detail').hidden;
@@ -325,9 +383,9 @@
       intro();
       setStatus(`更新於 ${shortTime(Date.now())}`);
     } catch (err) {
-      setStatus('更新失敗：' + err.message, true);
+      if (mine === request) setStatus('更新失敗：' + err.message, true);
     } finally {
-      $('refresh').disabled = false;
+      if (mine === request) $('refresh').disabled = false;
     }
   }
 
@@ -336,20 +394,21 @@
     show();
   }
 
-  $('metrics').append(...Object.entries(METRICS).map(([key, { name }]) => {
+  $('modes').append(...Object.entries(MODES).map(([key, { name }]) => {
     const button = el('button', name);
-    button.dataset.metric = key;
-    button.setAttribute('aria-pressed', key === metric);
-    button.addEventListener('click', () => { metric = key; show(); });
+    button.dataset.mode = key;
+    button.setAttribute('aria-pressed', key === mode);
+    button.addEventListener('click', () => load(key));
     return button;
   }));
+  fillMetrics();
   $('prev').addEventListener('click', () => step(-1));
   $('next').addEventListener('click', () => step(1));
   $('period').addEventListener('change', () => { start = $('period').value; show(); });
   map.on('settled', sizeLabels);
   new ResizeObserver(() => map.invalidateSize()).observe($('map'));
-  $('refresh').addEventListener('click', load);
-  setInterval(load, REFRESH_MS);
+  $('refresh').addEventListener('click', () => load());
+  setInterval(() => load(), REFRESH_MS);
   load();
 </script>
 </body>

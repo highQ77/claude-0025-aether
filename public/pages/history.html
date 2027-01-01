@@ -19,6 +19,11 @@
   .temps { grid-column: 1 / -1; }
   .daily, .monthly { grid-column: span 6; }
   #temp-chart { height: 260px; }
+  .site dd { font-size: 16px; line-height: 1.5; }
+  #site-notes { margin-top: 10px; }
+  .find { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+  .find input[type="search"] { flex: 0 1 280px; min-width: 0; }
+  .find label { display: flex; align-items: center; gap: 6px; }
   @media (max-width: 1000px) { .daily, .monthly { grid-column: 1 / -1; } }
 </style>
 </head>
@@ -34,6 +39,7 @@
       <a href="/map">觀測</a>
       <a href="/rain">雨量</a>
       <a href="/radar">雷達</a>
+      <a href="/lightning">閃電</a>
       <a href="/uv">紫外線</a>
       <a href="/warning">特報</a>
       <a href="/typhoon">颱風</a>
@@ -80,6 +86,20 @@
       </div>
       <div class="chart" id="month-chart"></div>
     </section>
+    <section class="card glass tiles site">
+      <div class="head"><h2>測站資料</h2></div>
+      <dl id="site"></dl>
+      <small id="site-notes" hidden></small>
+      <details class="tables" id="all-sites">
+        <summary>查詢全台測站</summary>
+        <div class="find">
+          <input id="site-search" type="search" placeholder="搜尋站名、編號或地址" aria-label="搜尋站名、編號或地址" autocomplete="off">
+          <label><input id="site-closed" type="checkbox">包含已撤銷</label>
+          <small id="site-count" role="status"></small>
+        </div>
+        <div><table id="site-table"></table></div>
+      </details>
+    </section>
     <section class="card glass tiles">
       <details class="tables"><summary>以表格查看每日資料</summary><div><table id="table"></table></div></details>
       <small id="note"></small>
@@ -88,7 +108,8 @@
 
 <script type="module">
   import { el } from '/js/sources/stations.js';
-  import { DAY, clock, dateOf, dayStart, fetchRecords, shortDate, today } from '/js/common.js';
+  import { DAY, clock, dateOf, dayStart, fetchRecords, normalize, shortDate, today } from '/js/common.js';
+  import { fetchAllSites, fetchManned } from '/js/sources/sites.js';
   import { closest, drawChart, fillTable, onResize } from '/js/ui/chart.js';
 
   const DAYS = 30;
@@ -207,6 +228,54 @@
       shortDate(d.date), fixed(d.high, '°'), fixed(d.mean, '°'), fixed(d.low, '°'), fixed(d.rain, ' mm')]));
   }
 
+  // ---- 測站基本資料 ----
+  let manned; // 有人測站；歷史觀測的測站都在裡面
+  let sites; // 全台測站，展開查詢時才載入
+  const altitudeOf = (s) => (s.altitude === null ? '–' : `${s.altitude} 公尺`);
+
+  async function showSite() {
+    const wanted = id;
+    try {
+      manned ??= await fetchManned();
+    } catch (err) {
+      console.warn(`測站資料載入失敗：${err.message}`);
+    }
+    if (wanted !== id) return;
+    const site = manned?.find((s) => s.id === id);
+    const facts = site ? [
+      ['測站編號', site.id], ['地址', site.county + site.address], ['海拔', altitudeOf(site)],
+      ['北緯、東經', site.latLng.map((v) => v.toFixed(4)).join(', ')], ['開始觀測', site.start.replaceAll('-', '/') || '–'],
+    ] : [['測站編號', id], ['基本資料', manned ? '沒有資料' : '載入失敗，請按「更新」再試']];
+    $('site').replaceChildren(...facts.map(([term, value]) => {
+      const box = el('div', '');
+      box.append(el('dt', term), el('dd', value));
+      return box;
+    }));
+    $('site-notes').hidden = !site?.notes;
+    $('site-notes').textContent = site?.notes ? `備註：${site.notes}` : '';
+  }
+
+  function listSites() {
+    if (!sites) return;
+    const keyword = normalize($('site-search').value.trim()).toUpperCase();
+    const found = sites.filter((s) => ($('site-closed').checked || !s.closed)
+      && normalize(`${s.id} ${s.name} ${s.county}${s.address}`).toUpperCase().includes(keyword));
+    $('site-count').textContent = found.length ? `${found.length} 站` : '找不到符合的測站';
+    fillTable($('site-table'), ['編號', '站名', '類型', '海拔', '觀測期間', '地址'], found.map((s) => [
+      s.id, s.name, s.kind, altitudeOf(s), `${s.start.replaceAll('-', '/')} – ${s.closed ? `${s.end.replaceAll('-', '/')}（已撤銷）` : '現在'}`, s.county + s.address]));
+  }
+
+  async function loadSites() {
+    if (sites || !$('all-sites').open) return;
+    $('site-count').textContent = '載入中…';
+    try {
+      sites = await fetchAllSites();
+      listSites();
+    } catch (err) {
+      $('site-count').textContent = `載入失敗：${err.message}，請重新展開再試`;
+    }
+  }
+
   let request = 0;
   async function load() {
     const mine = ++request;
@@ -220,6 +289,7 @@
         $('station').append(...list.map((s) => new Option(s.StationName, s.StationID)));
         $('station').value = id;
       }
+      showSite();
       const result = await fetchHistory(id);
       if (mine !== request) return;
       data = result;
@@ -239,6 +309,9 @@
     localStorage.setItem('station', id);
     load();
   });
+  $('all-sites').addEventListener('toggle', loadSites);
+  $('site-search').addEventListener('input', listSites);
+  $('site-closed').addEventListener('change', listSites);
   onResize($('temp-chart'), drawCharts);
   $('refresh').addEventListener('click', load);
   load();

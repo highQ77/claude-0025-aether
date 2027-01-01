@@ -129,6 +129,27 @@ export async function fetchNational() {
   return new Map([...counties].map(([name, e]) => [name, readPeriods(e)]));
 }
 
+// 22 縣市的未來 3 天，每 3 小時一段：縣市名稱 → [{ start, night, text, temp, feel, low, high, rain }]
+export async function fetchNationalHourly() {
+  const counties = await fetchTowns('F-D0047-089', { ElementName: '溫度,體感溫度,3小時降雨機率,天氣現象' });
+  return new Map([...counties].map(([name, e]) => [name, e['天氣現象'].map(({ start, time, end, Weather }) => {
+    const hour = Number(start.slice(11, 13));
+    const within = (list, key) => list.filter((t) => t.time >= time && t.time < end).map((t) => number(t[key])).filter((v) => v !== null);
+    const temps = within(e['溫度'], 'Temperature');
+    const rain = e['3小時降雨機率'].find((t) => t.time === time);
+    return {
+      start,
+      night: hour >= 18 || hour < 6,
+      text: Weather,
+      temp: temps[0] ?? null,
+      feel: within(e['體感溫度'], 'ApparentTemperature')[0] ?? null,
+      low: temps.length ? Math.min(...temps) : null,
+      high: temps.length ? Math.max(...temps) : null,
+      rain: rain ? number(rain.ProbabilityOfPrecipitation) : null,
+    };
+  })]));
+}
+
 // 今天的日出日沒與月出月沒；月亮不一定每天都有升起或落下，沒有時為空字串
 export async function fetchSky(county) {
   const read = async (id) => (await fetchRecords(id, { CountyName: county, Date: today() })).locations.location[0]?.time[0];

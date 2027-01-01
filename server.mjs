@@ -23,6 +23,7 @@ const PAGES = {
   '/map': 'map.html',
   '/rain': 'rain.html',
   '/radar': 'radar.html',
+  '/lightning': 'lightning.html',
   '/uv': 'uv.html',
   '/warning': 'warning.html',
   '/typhoon': 'typhoon.html',

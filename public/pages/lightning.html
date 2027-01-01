@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>即時閃電｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="importmap">
+{
+  "imports": {
+    "three": "https://unpkg.com/three@0.188.0/build/three.module.js",
+    "three/addons/": "https://unpkg.com/three@0.188.0/examples/jsm/"
+  },
+  "integrity": {
+    "https://unpkg.com/three@0.188.0/build/three.module.js": "sha384-9vh2m9jxTBz7Nzrn3F+w6G9U6cEKYWz38+lP7eUnwU1v/P+0IOKINWHo2k8Q4SnX",
+    "https://unpkg.com/three@0.188.0/build/three.core.js": "sha384-VLRUfTdVxHZhG/FAIK9aHlL1CRYMWaGD5M8ifi/oH8xU4OLsSkV+BmRK97htvynD",
+    "https://unpkg.com/three@0.188.0/examples/jsm/controls/OrbitControls.js": "sha384-SI/9FNp6Nsln63lGAFjkNogkYfVn0E6wkWnoxFT6ttNnAJIEZ3/vK3RWkRva1Pzi"
+  }
+}
+</script>
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  .extremes > div { display: grid; align-content: start; padding: 10px 12px 12px; border: 1px solid var(--line); border-radius: var(--radius); }
+  #scale { grid-template-columns: repeat(4, 1fr); }
+  #none { margin: 18px 0 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); font-size: 14px; }
+  .advice { margin: 12px 0 0; color: var(--muted); font-size: 13px; }
+  .key { display: flex; gap: 14px; padding: 8px 12px; border-radius: var(--radius); font-size: 13px; }
+  .key span { display: flex; align-items: center; gap: 6px; }
+  .key i { width: 13px; height: 13px; border: 1.5px solid #08294f; border-radius: 50%; background: var(--muted); }
+  .key i.cloud { width: 7px; height: 7px; }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/lightning" aria-current="page">閃電</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>即時閃電</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="key" aria-label="閃電種類"><span><i></i>對地</span><span><i class="cloud"></i>雲間</span></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <aside class="panel" aria-label="閃電資訊">
+    <div class="tabs" role="navigation" aria-label="雷達與閃電"><a href="/radar">雷達與衛星</a><a href="/lightning" aria-current="page">閃電</a></div>
+    <div class="views" id="kinds" role="group" aria-label="閃電種類"></div>
+    <div class="extremes">
+      <div><span>對地閃電</span><span class="value" id="ground">–</span><span>會打到地面</span></div>
+      <div><span>雲間閃電</span><span class="value" id="cloud">–</span><span>在雲裡或雲之間</span></div>
+    </div>
+    <p id="none" hidden></p>
+    <div id="result" hidden>
+      <div class="scale-title"><h2>發生至今</h2><span>次數</span></div>
+      <ul id="scale"></ul>
+    </div>
+    <div class="list">
+      <table id="table" hidden>
+        <thead><tr><th>地區</th><th class="num">對地</th><th class="num">雲間</th><th class="num">最近一次</th></tr></thead>
+        <tbody id="rows"></tbody>
+      </table>
+      <p class="advice">聽到雷聲就可能被擊中，請盡快進入建築物或車內，遠離樹下、空曠處與水邊。</p>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { clock } from '/js/common.js';
+  import { AGES, LATE_MS, createLocator, fetchLightning } from '/js/sources/lightning.js';
+  import { createBaseMap, flyHome, flyToPoint, reducedMotion } from '/js/map/basemap.js';
+  import { createViews } from '/js/map/views.js';
+  import { countTo, intro } from '/js/ui/effects.js';
+
+  const REFRESH_MS = 5 * 60 * 1000;
+  const KINDS = {
+    all: { name: '全部', test: () => true },
+    ground: { name: '對地', test: (s) => s.ground },
+    cloud: { name: '雲間', test: (s) => !s.ground },
+  };
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  let data;
+  let kind = 'all';
+  let selected; // 選取的地區
+  const visible = () => data.strikes.filter(KINDS[kind].test);
+
+  const locator = fetch('/data/counties.json').then((res) => {
+    if (!res.ok) throw new Error('無法載入縣市界線');
+    return res.json();
+  }).then(({ counties }) => createLocator(counties));
+  locator.catch(() => {}); // 失敗時由 load() 顯示
+
+  function describe(s) {
+    const box = el('div', '');
+    box.append(el('strong', s.ground ? '對地閃電' : '雲間閃電'), el('div', s.area), el('div', `${clock(s.time)} 發生`));
+    return box;
+  }
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '閃電', { wide: true });
+  const canvas = L.canvas({ padding: 0.5 }); // 雷雨時可能有上千筆，畫在同一張畫布上才不會變慢
+  const layer = L.layerGroup().addTo(map);
+  const markers = new Map();
+
+  function draw() {
+    layer.clearLayers();
+    markers.clear();
+    for (const s of visible().reverse()) { // 新的疊在上面
+      markers.set(s.id, L.circleMarker(s.latLng, {
+        renderer: canvas, radius: s.ground ? 6.5 : 3.5, color: '#08294f', weight: s.ground ? 1.5 : 1, fillColor: AGES[s.age].bg, fillOpacity: 1,
+      }).bindPopup(() => describe(s)).addTo(layer));
+    }
+    views.update();
+  }
+
+  const views = createViews({
+    source: '閃電：中央氣象署',
+    setStatus,
+    reset2D: () => { map.closePopup(); flyHome(map); },
+    content: () => ({
+      note: '高柱為對地閃電，矮柱為雲間閃電，柱高不代表強度。',
+      barWidth: 0.14,
+      bars: data ? visible().map((s) => ({
+        id: s.id, latLng: s.latLng, height: s.ground ? 2.4 : 0.8, color: AGES[s.age].bg, tip: () => describe(s),
+      })) : [],
+    }),
+  });
+
+  // ---- 側邊資訊 ----
+  function select(area) {
+    selected = area;
+    for (const row of $('rows').rows) row.setAttribute('aria-selected', row.dataset.area === area);
+    const latest = visible().find((s) => s.area === area);
+    setStatus(...summary());
+    views.focus(latest.id, `${area}最近的閃電`);
+    // 手機版的地圖在清單上方，選取後捲回地圖
+    document.querySelector('.stage').scrollIntoView({ block: 'nearest', behavior: reducedMotion.matches ? 'auto' : 'smooth' });
+    map.closePopup();
+    map.once('moveend', () => markers.get(latest.id)?.openPopup());
+    flyToPoint(map, latest.latLng);
+  }
+
+  function fillScale(strikes) {
+    const counts = AGES.map((_, i) => strikes.filter((s) => s.age === i).length);
+    const max = Math.max(...counts, 1);
+    $('scale').replaceChildren(...AGES.map(({ label, bg }, i) => {
+      const fill = el('i', '');
+      fill.style.background = bg;
+      fill.style.height = `${(counts[i] / max) * 56}px`;
+      const column = el('div', '', 'column');
+      column.append(el('span', counts[i]), fill);
+      const item = el('li', '');
+      item.append(column, el('span', label, 'range'));
+      return item;
+    }));
+  }
+
+  function fillRows(strikes) {
+    const areas = new Map();
+    for (const s of strikes) { // 由新到舊，第一筆就是最近一次
+      if (!areas.has(s.area)) areas.set(s.area, { area: s.area, ground: 0, cloud: 0, latest: s.time });
+      areas.get(s.area)[s.ground ? 'ground' : 'cloud']++;
+    }
+    const list = [...areas.values()].sort((a, b) => b.ground - a.ground || b.cloud - a.cloud);
+    $('rows').replaceChildren(...list.map(({ area, ground, cloud, latest }) => {
+      const cell = el('td', '');
+      cell.append(el('button', area));
+      const row = el('tr', '');
+      row.dataset.area = area;
+      row.setAttribute('aria-selected', area === selected);
+      row.append(cell, el('td', kind === 'cloud' ? '–' : ground, 'num'), el('td', kind === 'ground' ? '–' : cloud, 'num'), el('td', clock(latest), 'num'));
+      row.addEventListener('click', () => select(area)); // 按鈕的點擊也會傳到這裡
+      return row;
+    }));
+  }
+
+  function summary() {
+    const late = Date.now() - data.to > LATE_MS;
+    return [`${clock(data.from)} 至 ${clock(data.to)}${data.missing ? `，${data.missing} 筆無法讀取` : ''}${late ? '，資料延遲' : ''}`, late];
+  }
+
+  function show() {
+    for (const button of $('kinds').children) button.setAttribute('aria-pressed', button.dataset.kind === kind);
+    if (!data) return;
+    const strikes = visible();
+    $('result').hidden = $('table').hidden = !strikes.length;
+    $('none').hidden = strikes.length > 0;
+    $('none').textContent = `${clock(data.from)} 至 ${clock(data.to)} 沒有偵測到${kind === 'all' ? '' : KINDS[kind].name}閃電。`;
+    fillScale(strikes);
+    fillRows(strikes);
+    draw();
+  }
+
+  async function load() {
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    try {
+      const [next, areaOf] = await Promise.all([fetchLightning(), locator]);
+      for (const s of next.strikes) s.area = areaOf(s.latLng);
+      data = next;
+      countTo($('ground'), data.strikes.filter((s) => s.ground).length);
+      countTo($('cloud'), data.strikes.filter((s) => !s.ground).length);
+      show();
+      intro();
+      setStatus(...summary());
+    } catch (err) {
+      setStatus('更新失敗：' + err.message, true);
+    } finally {
+      $('refresh').disabled = false;
+    }
+  }
+
+  $('kinds').append(...Object.entries(KINDS).map(([key, { name }]) => {
+    const button = el('button', name);
+    button.dataset.kind = key;
+    button.setAttribute('aria-pressed', key === kind);
+    button.addEventListener('click', () => { kind = key; show(); });
+    return button;
+  }));
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  $('refresh').addEventListener('click', load);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>

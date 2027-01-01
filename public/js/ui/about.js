@@ -1,8 +1,8 @@
 // 「關於」按鈕與彈窗：資料來源與開發者。各頁共用
 const SOURCES = [
-  ['中央氣象署 氣象資料開放平臺', 'https://opendata.cwa.gov.tw/', '預報、觀測、雨量、雷達與衛星、紫外線、特報、颱風、地震、海嘯、潮汐、海況、健康氣象、歷史觀測'],
+  ['中央氣象署 氣象資料開放平臺', 'https://opendata.cwa.gov.tw/', '預報、觀測、雨量、雷達與衛星、閃電、紫外線、臭氧總量、特報、颱風、地震、海嘯、潮汐、海況、健康氣象、歷史觀測、測站資料'],
   ['內政部國土測繪中心', 'https://maps.nlsc.gov.tw/', '地圖底圖、縣市與鄉鎮界線'],
-  ['Natural Earth', 'https://www.naturalearthdata.com/', '颱風與海嘯地圖的海岸線'],
+  ['Natural Earth', 'https://www.naturalearthdata.com/', '雷達、閃電、颱風與海嘯地圖的周邊國家海岸線'],
 ];
 
 function make(tag, props = {}, ...children) {
