@@ -23,14 +23,14 @@
   .state { display: flex; align-items: center; gap: 12px; margin-left: auto; }
   .state label { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
 
-  main { flex: 1; display: grid; gap: 10px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: auto repeat(3, minmax(248px, auto)); }
+  main { flex: 1; display: grid; gap: 10px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(248px, auto)); }
   .card { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; animation: rise .5s var(--ease) calc(var(--i) * 60ms) backwards; }
-  .windy { grid-area: 1 / 1 / 2 / 13; }
-  .map { grid-area: 2 / 1 / 4 / 5; }
-  .local { grid-area: 2 / 5 / 3 / 10; }
-  .alerts { grid-area: 2 / 10 / 3 / 13; }
-  .tide { grid-area: 3 / 5 / 4 / 10; }
-  .typhoon { grid-area: 3 / 10 / 4 / 13; }
+  .windy { grid-area: 1 / 1 / 3 / 7; }
+  .map { grid-area: 3 / 1 / 4 / 5; }
+  .local { grid-area: 1 / 7 / 2 / 13; }
+  .alerts { grid-area: 3 / 5 / 4 / 9; }
+  .tide { grid-area: 2 / 7 / 3 / 13; }
+  .typhoon { grid-area: 3 / 9 / 4 / 13; }
   .rain { grid-area: 4 / 1 / 5 / 5; }
   .uv { grid-area: 4 / 5 / 5 / 9; }
   .quake { grid-area: 4 / 9 / 5 / 13; }
@@ -52,7 +52,7 @@
   @keyframes shimmer { from { background-position: 100% 0; } to { background-position: 0 0; } }
 
   /* Windy 風場圖（外部網站嵌入） */
-  .windy iframe { display: block; width: 100%; height: 520px; border: 0; border-radius: 10px; background: var(--soft); }
+  .windy iframe { display: block; flex: 1; width: 100%; min-height: 520px; border: 0; border-radius: 10px; background: var(--soft); }
 
   /* 縣市地圖 */
   .map .views { background: var(--soft); border: 1px solid var(--line); }
@@ -155,7 +155,7 @@
     .card { padding: 12px 14px 14px; }
     .tide { min-height: 260px; }
     #echo { min-height: 200px; }
-    .windy iframe { height: 420px; }
+    .windy iframe { min-height: 420px; }
     nav { gap: 0 8px; }
     .state { flex-wrap: wrap; width: 100%; }
     .state #status { flex: 1 1 100%; }
