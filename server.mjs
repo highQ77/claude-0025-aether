@@ -20,6 +20,7 @@ const PAGES = {
   '/dashboard': 'index.html', // 總覽的舊網址
   '/forecast': 'forecast.html',
   '/outlook': 'outlook.html',
+  '/here': 'here.html',
   '/map': 'map.html',
   '/rain': 'rain.html',
   '/radar': 'radar.html',
@@ -77,6 +78,82 @@ async function fetchInfo(id, params = {}, pretty = false) {
   const body = Buffer.from(await res.arrayBuffer());
   if (!body.subarray(0, 20).toString().trimStart().startsWith('{')) throw new Error('氣象署回傳的不是 JSON');
   return body;
+}
+
+// 開放鏈結 API（GraphQL）：只提供以下固定的查詢，不接受外部送來的查詢內容。
+// 需要交通部 TDX 憑證的部分沒有串接：路段雨量（L-002）、臺鐵車站（L-006）、L-001 與 L-005 的觀光景點
+const LINKED_URL = 'https://opendata.cwa.gov.tw/linked/graphql';
+const STATION = 'StationName ObsTime { DateTime } GeoInfo { CountyName TownName }';
+const AREAS = 'headline urgency severity effective expires web parameter { valueName value } area { areaDesc }';
+const LINKED = {
+  'L-001': { // 縣市未來 1 週預報
+    params: ['county'],
+    query: `query ($county: String) { forecast(LocationName: $county) { Locations { LocationName
+      Weather { Time { StartTime EndTime Weather } }
+      MinTemperature { Time { StartTime MinTemperature } }
+      MaxTemperature { Time { StartTime MaxTemperature } }
+      ProbabilityOfPrecipitation { Time { StartTime ProbabilityOfPrecipitation } } } } }`,
+  },
+  'L-003': { // 座標附近的空氣品質與自動測站觀測
+    params: ['lon', 'lat'],
+    query: `query ($lon: Float, $lat: Float) { aqi(longitude: $lon, latitude: $lat) {
+      sitename county aqi pollutant pm2_5 pm10 o3 publishtime
+      station { ${STATION} WeatherElement { Weather AirTemperature RelativeHumidity WindSpeed } } } }`,
+  },
+  'L-004': { // 座標所在的行政區與未來 3 天預報
+    params: ['lon', 'lat'],
+    query: `query ($lon: Float, $lat: Float) { town(Longitude: $lon, Latitude: $lat) { ctyName townName villageName
+      forecast72hr {
+        Temperature { Time { DataTime Temperature } }
+        ApparentTemperature { Time { DataTime ApparentTemperature } }
+        ProbabilityOfPrecipitation { Time { StartTime EndTime ProbabilityOfPrecipitation } }
+        Weather { Time { StartTime Weather } } } } }`,
+  },
+  'L-005': { // 縣市日出日沒
+    params: ['county', 'until'],
+    query: `query ($county: String, $until: String) { forecast(LocationName: $county) { Locations { LocationName
+      sunRise(timeTo: $until) { Date SunRiseTime SunSetTime } } } }`,
+  },
+  'L-007': { // 座標附近的綜觀氣象觀測
+    params: ['lon', 'lat'],
+    query: `query ($lon: Float, $lat: Float) { aqi(longitude: $lon, latitude: $lat) { sitename
+      report { ${STATION} WeatherElement { Weather VisibilityDescription UVIndex AirTemperature AirPressure } } } }`,
+  },
+  'L-008': { // 縣市的降雨、低溫、高溫、颱風警特報，不含已過期的
+    params: ['county'],
+    query: `query ($county: [String]) { alert(areaDesc: $county, expires: "true") {
+      rainfall { ${AREAS} } coldSurge { ${AREAS} } heat { ${AREAS} } typhoon { ${AREAS} } } }`,
+  },
+};
+const LINKED_PARAMS = {
+  county: (text) => (FILTERS.CountyName.test(text) ? text : null),
+  until: (text) => (FILTERS.Date.test(text) ? text : null),
+  lon: (text) => degrees(text, 117, 123.5),
+  lat: (text) => degrees(text, 20, 27),
+};
+function degrees(text, min, max) {
+  const value = /^\d{2,3}(\.\d{1,6})?$/.test(text) ? Number(text) : NaN;
+  return value >= min && value <= max ? value : null;
+}
+
+async function fetchLinked(id, variables, retry = true) {
+  const res = await fetch(`${LINKED_URL}?${new URLSearchParams({ Authorization: process.env.CWA_API_KEY })}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query: LINKED[id].query, variables }),
+    signal: AbortSignal.timeout(20_000),
+  });
+  if (!res.ok) throw new Error(`氣象署 API 回應 ${res.status}`);
+  const { data, errors } = await res.json();
+  const [root] = Object.values(data ?? {});
+  // 這個 API 偶爾會出現短暫的錯誤，重試一次；次數過多時重試沒有用
+  if (errors?.length && retry && !errors[0].message.startsWith('429')) return fetchLinked(id, variables, false);
+  // 部分欄位失敗時仍會有其他資料；整個查詢都沒有結果才算失敗
+  if (!root && errors?.length) {
+    console.error(`開放鏈結 ${id}：`, errors[0].message);
+    throw new Error(errors[0].message.startsWith('429') ? '氣象署 API 查詢次數過多，請稍後再試' : '氣象署開放鏈結 API 查詢失敗');
+  }
+  return root ?? null;
 }
 
 // 雷達回波網格的歷史資料，每 10 分鐘一筆；每筆約 9 MB，只下載臺灣附近的幾列，再轉成小的二進位格式
@@ -162,6 +239,18 @@ const server = http.createServer(async (req, res) => {
       const cells = await fetchRadarFrame(time);
       res.writeHead(200, { 'Content-Type': 'application/octet-stream' });
       return res.end(cells);
+    }
+
+    if (req.method === 'GET' && pathname === '/api/linked') {
+      const query = new URLSearchParams(search);
+      const id = query.get('id') ?? '';
+      if (!Object.hasOwn(LINKED, id)) return sendError(400, `id 必須是 ${Object.keys(LINKED).join('、')}`);
+      const variables = {};
+      for (const name of LINKED[id].params) {
+        variables[name] = LINKED_PARAMS[name](query.get(name) ?? '');
+        if (variables[name] === null) return sendError(400, `${name} 格式錯誤或超出範圍`);
+      }
+      return send(200, JSON.stringify({ data: await fetchLinked(id, variables) }));
     }
 
     if (req.method === 'GET' && pathname === '/api/info') {

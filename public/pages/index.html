@@ -25,15 +25,10 @@
 
   main { flex: 1; display: grid; gap: 10px; grid-template-columns: repeat(12, minmax(0, 1fr)); grid-template-rows: repeat(4, minmax(248px, auto)); }
   .card { display: flex; flex-direction: column; min-width: 0; padding: 14px 18px 16px; animation: rise .5s var(--ease) calc(var(--i) * 60ms) backwards; }
-  .windy { grid-area: 1 / 1 / 3 / 7; }
-  .map { grid-area: 3 / 1 / 4 / 5; }
-  .local { grid-area: 1 / 7 / 2 / 13; }
-  .alerts { grid-area: 3 / 5 / 4 / 9; }
-  .tide { grid-area: 2 / 7 / 3 / 13; }
-  .typhoon { grid-area: 3 / 9 / 4 / 13; }
-  .rain { grid-area: 4 / 1 / 5 / 5; }
-  .uv { grid-area: 4 / 5 / 5 / 9; }
-  .quake { grid-area: 4 / 9 / 5 / 13; }
+  /* 由上至下、由左至右依重要度排列，與 HTML 的順序相同 */
+  .local { grid-column: span 8; }
+  .alerts, .quake, .typhoon, .rain, .air, .uv, .tide { grid-column: span 4; }
+  .map, .windy { grid-column: span 6; }
 
   .head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 30px; margin-bottom: 8px; }
   .head h2 { font-size: 15px; }
@@ -140,13 +135,9 @@
     #sky { order: 1; width: 100%; }
   }
   @media (max-width: 1099px) {
-    main { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(230px, auto); grid-auto-flow: dense; }
-    .card { grid-area: auto; }
-    .local, .tide, .quake, .windy { grid-column: 1 / -1; }
-    .windy { order: -3; }
-    .local { order: -2; }
-    .alerts { order: -1; }
-    .map { grid-row: span 2; }
+    main { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-template-rows: none; grid-auto-rows: minmax(230px, auto); }
+    .card { grid-column: auto; }
+    .alerts, .local, .windy, .tide { grid-column: 1 / -1; }
     #alerts { contain: none; max-height: 240px; min-height: 0; }
   }
   @media (max-width: 760px) {
@@ -220,6 +211,7 @@
     <nav aria-label="主選單">
       <a href="/" aria-current="page">總覽</a>
       <a href="/forecast">預報</a>
+      <a href="/here">定位</a>
       <a href="/map">觀測</a>
       <a href="/rain">雨量</a>
       <a href="/radar">雷達</a>
@@ -252,13 +244,39 @@
   </div>
 
   <main>
-    <section class="card glass windy" style="--i:0">
-      <div class="head"><h2>Windy 風場圖</h2><a href="https://www.windy.com/?23.700,121.000,7" target="_blank" rel="noopener">在 Windy 開啟</a></div>
-      <div class="body">
-        <iframe src="https://embed.windy.com/embed2.html?lat=23.7&amp;lon=121&amp;zoom=7&amp;level=surface&amp;overlay=wind&amp;product=ecmwf&amp;metricWind=m%2Fs&amp;metricTemp=%C2%B0C&amp;lang=zh-TW" title="Windy 台灣風場圖" loading="lazy"></iframe>
+    <section class="card glass alerts" style="--i:0">
+      <div class="head"><h2>天氣特報</h2><a href="/warning">查看特報</a></div>
+      <div class="body" id="alerts" tabindex="0" aria-label="天氣特報清單"></div>
+      <div class="care">
+        <div class="head"><h2 id="care-name"></h2><a href="/health">查看健康</a></div>
+        <div id="care"><small>載入中</small></div>
       </div>
     </section>
-    <section class="card glass map" style="--i:1">
+    <section class="card glass local" style="--i:1">
+      <div class="head"><h2 id="county-name"></h2><small id="sky" class="muted"></small>
+        <div class="views" id="ranges" role="group" aria-label="預報長度">
+          <button data-range="short" aria-pressed="true">36 小時</button>
+          <button data-range="week" aria-pressed="false">一週</button>
+        </div>
+      </div>
+      <div class="body">
+        <div class="now"><div id="temp"></div><div><dl id="facts"></dl><small id="wide"></small></div></div>
+        <div id="forecast"></div>
+      </div>
+    </section>
+    <section class="card glass quake" style="--i:2">
+      <div class="head"><h2>最近地震</h2><a href="/quake">查看地震</a></div>
+      <div class="body" id="quake"></div>
+    </section>
+    <section class="card glass typhoon" style="--i:3">
+      <div class="head"><h2 id="storm-name">颱風</h2><a id="storm-link" href="/typhoon">查看路徑</a></div>
+      <div class="body" id="typhoon"></div>
+    </section>
+    <section class="card glass rain" style="--i:4">
+      <div class="head"><h2>今日雨量前五名</h2><a href="/rain">雨量地圖</a></div>
+      <div class="body" id="rain"></div>
+    </section>
+    <section class="card glass map" style="--i:5">
       <div class="head">
         <h2>各縣市現況</h2>
         <div class="views" id="metrics" role="group" aria-label="地圖內容">
@@ -272,45 +290,23 @@
         <ul class="legend" id="legend"></ul>
       </div>
     </section>
-    <section class="card glass local" style="--i:2">
-      <div class="head"><h2 id="county-name"></h2><small id="sky" class="muted"></small>
-        <div class="views" id="ranges" role="group" aria-label="預報長度">
-          <button data-range="short" aria-pressed="true">36 小時</button>
-          <button data-range="week" aria-pressed="false">一週</button>
-        </div>
-      </div>
+    <section class="card glass windy" style="--i:6">
+      <div class="head"><h2>Windy 風場圖</h2><a href="https://www.windy.com/?23.700,121.000,7" target="_blank" rel="noopener">在 Windy 開啟</a></div>
       <div class="body">
-        <div class="now"><div id="temp"></div><div><dl id="facts"></dl><small id="wide"></small></div></div>
-        <div id="forecast"></div>
+        <iframe src="https://embed.windy.com/embed2.html?lat=23.7&amp;lon=121&amp;zoom=7&amp;level=surface&amp;overlay=wind&amp;product=ecmwf&amp;metricWind=m%2Fs&amp;metricTemp=%C2%B0C&amp;lang=zh-TW" title="Windy 台灣風場圖" loading="lazy"></iframe>
       </div>
     </section>
-    <section class="card glass alerts" style="--i:3">
-      <div class="head"><h2>天氣特報</h2><a href="/warning">查看特報</a></div>
-      <div class="body" id="alerts" tabindex="0" aria-label="天氣特報清單"></div>
-      <div class="care">
-        <div class="head"><h2 id="care-name"></h2><a href="/health">查看健康</a></div>
-        <div id="care"><small>載入中</small></div>
-      </div>
+    <section class="card glass air" style="--i:7">
+      <div class="head"><h2>空氣品質</h2><a href="/here">查看定位</a></div>
+      <div class="body" id="air"></div>
     </section>
-    <section class="card glass tide" style="--i:4">
-      <div class="head"><h2>今日潮汐</h2><a href="/tide">查看潮汐</a></div>
-      <div class="body" id="tide"></div>
-    </section>
-    <section class="card glass typhoon" style="--i:5">
-      <div class="head"><h2 id="storm-name">颱風</h2><a id="storm-link" href="/typhoon">查看路徑</a></div>
-      <div class="body" id="typhoon"></div>
-    </section>
-    <section class="card glass rain" style="--i:6">
-      <div class="head"><h2>今日雨量前五名</h2><a href="/rain">雨量地圖</a></div>
-      <div class="body" id="rain"></div>
-    </section>
-    <section class="card glass uv" style="--i:7">
+    <section class="card glass uv" style="--i:8">
       <div class="head"><h2>紫外線指數</h2><a href="/uv">紫外線地圖</a></div>
       <div class="body" id="uv"></div>
     </section>
-    <section class="card glass quake" style="--i:8">
-      <div class="head"><h2>最近地震</h2><a href="/quake">查看地震</a></div>
-      <div class="body" id="quake"></div>
+    <section class="card glass tide" style="--i:9">
+      <div class="head"><h2>今日潮汐</h2><a href="/tide">查看潮汐</a></div>
+      <div class="body" id="tide"></div>
     </section>
   </main>
 
@@ -324,6 +320,8 @@
   import { TOWN, describeNext, fetchTides, heightAt, nextEvent, signed, stateOf } from '/js/sources/tides.js';
   import { LEVELS as RAIN_LEVELS, fetchRain, levelOf as rainLevel } from '/js/sources/rain.js';
   import { LEVELS as UV_LEVELS, fetchUV, levelOf as uvLevel } from '/js/sources/uv.js';
+  import { LEVELS as AIR_LEVELS } from '/js/sources/air.js';
+  import { fetchAir } from '/js/sources/linked.js';
   import { svg } from '/js/ui/chart.js';
   import { INDEXES, LEVELS as CARE_LEVELS, fetchHealth } from '/js/sources/health.js';
   import { BASE, LATE_MS, loadImage, readInfo } from '/js/sources/radars.js';
@@ -835,6 +833,46 @@
       el('small', `${shortDate(data.uv.day)} 的每日最大值，全台最高是${top.name} ${top.uv}`, 'push'));
   }
 
+  // ---- 空氣品質 ----
+  // 依縣市代表測站的位置撈取；快速切換縣市時只顯示最後一次的結果
+  async function showAir() {
+    const wanted = county;
+    const s = representative(wanted);
+    if (!s) return $('air').replaceChildren(el('p', '缺少氣溫資料，無法判斷最近的地點', 'message'));
+    let air;
+    try {
+      air = await fetchAir({ lat: s.latLng[0].toFixed(4), lon: s.latLng[1].toFixed(4) });
+    } catch (err) {
+      if (wanted === county) $('air').replaceChildren(el('p', `${err.message}，請按「更新」再試`, 'message error'));
+      return;
+    }
+    if (wanted !== county) return;
+    if (!air?.level) return $('air').replaceChildren(el('p', '附近的測站目前沒有資料', 'message'));
+    const { name, bg, advice } = air.level;
+    const line = el('div', '', 'line');
+    line.style.cssText = 'display:flex;align-items:center;gap:16px';
+    const info = el('div', '');
+    info.append(colored(name, bg), el('br', ''), el('small', `${air.county === county ? '' : `最近的測站：${air.county}`}${air.site}`));
+    line.append(big(air.aqi, ' AQI'), info);
+    // 刻度到 300，超過的都在最右邊一格
+    const gauge = el('div', '', 'gauge');
+    let from = 0;
+    for (const level of AIR_LEVELS) {
+      const to = Math.min(level.max, 350);
+      const part = el('i', '');
+      part.style.cssText = `flex:${to - from};background:${level.bg}`;
+      gauge.append(part);
+      from = to;
+    }
+    const pointer = el('b', '');
+    pointer.style.left = `${(Math.min(air.aqi, 350) / 350) * 100}%`;
+    gauge.append(pointer);
+    const values = [['PM2.5', air.pm25, 'μg/m³'], ['PM10', air.pm10, 'μg/m³'], ['臭氧', air.o3, 'ppb']]
+      .filter(([, value]) => value !== null).map(([label, value, unit]) => `${label} ${value} ${unit}`);
+    $('air').replaceChildren(line, gauge, el('p', advice), el('small', values.join('，')),
+      el('small', `環境部，${clock(air.time)} 觀測${air.pollutant ? `，主要污染物是${air.pollutant}` : ''}`, 'push'));
+  }
+
   // ---- 地震 ----
   function levelTag(level) {
     const { name, bg, ink } = QUAKE_LEVELS[level];
@@ -892,7 +930,7 @@
     return result.stations;
   }
   const SOURCES = {
-    temp: { name: '氣溫', box: 'temp', load: loadStations, show: () => { showTemp(); showFacts(); paintMap(); if (data.tide) showTide(); if (data.uv) showUV(); } },
+    temp: { name: '氣溫', box: 'temp', load: loadStations, show: () => { showTemp(); showFacts(); paintMap(); showAir(); if (data.tide) showTide(); if (data.uv) showUV(); } },
     forecast: { name: '預報', load: async () => parseForecast(await fetchRecords('F-C0032-001')), show: showForecast, fail: showForecast },
     week: { name: '一週預報', load: fetchNational, show: showForecast, fail: showForecast },
     alerts: { name: '特報', box: 'alerts', load: fetchWarnings, show: showAlerts },
@@ -947,8 +985,8 @@
       bootStep(!failed.has(key));
     }));
     // 沒有氣溫資料就無法判斷最近的地點
-    for (const key of ['tide', 'uv']) {
-      if (data[key] && !$(key).children.length) $(key).replaceChildren(el('p', '缺少氣溫資料，無法判斷最近的地點', 'message'));
+    for (const key of ['tide', 'air', 'uv']) {
+      if ((key === 'air' ? failed.has('temp') : data[key]) && !$(key).children.length) $(key).replaceChildren(el('p', '缺少氣溫資料，無法判斷最近的地點', 'message'));
     }
     if (failed.has('alerts') && data.alerts) $('alerts').prepend(el('p', '更新失敗，以下是先前的資料', 'error'));
     if (failed.size) {
@@ -985,7 +1023,7 @@
     $('sky').textContent = '';
     showSky();
     paintMap();
-    if (data.temp) { showTemp(); showFacts(); }
+    if (data.temp) { showTemp(); showFacts(); $('air').replaceChildren(); showAir(); }
     $('care-name').textContent = `${name}健康提醒`;
     if (data.care || failed.has('care')) reloadCare();
     showForecast();

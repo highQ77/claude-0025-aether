@@ -13,7 +13,7 @@ header { grid-area: head; padding: 16px 24px 0; background: var(--isobars, none)
 header .brand { width: fit-content; margin-bottom: 8px; font-size: 16px; font-weight: 600; letter-spacing: .06em; text-decoration: none; }
 #about-open { float: right; min-height: 28px; margin-top: -2px; padding: 0 10px; font-size: 13px; }
 header h1 { margin: 14px 0 2px; }
-nav { display: grid; grid-template-columns: repeat(7, auto); justify-content: space-between; gap: 0 4px; }
+nav { display: grid; grid-template-columns: repeat(8, auto); justify-content: space-between; gap: 0 4px; }
 .state { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 42px; }
 .panel { grid-area: panel; display: flex; flex-direction: column; min-height: 0; padding: 16px 24px 0; background: var(--isobars, none) var(--panel); }
 

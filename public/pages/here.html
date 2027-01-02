@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>定位天氣｜微光氣象</title>
+<link rel="icon" type="image/svg+xml" href="/images/logo.svg">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
+  integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<link rel="stylesheet" href="/css/themes.css">
+<link rel="stylesheet" href="/css/style.css">
+<script src="/js/ui/theme.js"></script>
+<link rel="stylesheet" href="/css/map.css">
+<script type="module" src="/js/ui/notify.js"></script>
+<script type="module" src="/js/ui/sprite.js"></script>
+<script type="module" src="/js/ui/about.js"></script>
+<style>
+  body { grid: "head stage" auto "panel stage" minmax(0, 1fr) "panel detail" auto / 388px minmax(0, 1fr); }
+  .detail { grid-area: detail; padding: 14px 24px; }
+  .detail h2 { font-size: 18px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 20px; }
+  .detail h3 { margin: 4px 0 0; color: var(--muted); font-size: 13px; font-weight: 400; }
+  #temp-chart { height: 130px; }
+  #rain-chart { height: 90px; }
+  .message { margin: 0; padding: 20px 0; color: var(--muted); text-align: center; }
+  #map { cursor: crosshair; }
+  #locate { flex: none; width: 100%; }
+  .panel p { margin: 0; }
+  .panel .error { color: var(--error); }
+  .list { margin-top: 12px; }
+  .list section { padding: 12px 0; border-top: 1px solid var(--line); }
+  .list section:first-child { padding-top: 0; border: 0; }
+  .list h2 { margin-bottom: 4px; }
+  .list small { color: var(--muted); font-size: 13px; }
+  #place { font-size: 20px; }
+  .lead { display: flex; align-items: center; gap: 14px; }
+  .big { font-size: 44px; font-weight: 300; line-height: 1.2; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .big small { font-size: 16px; letter-spacing: 0; }
+  .light { display: inline-flex; align-items: center; gap: 6px; }
+  .light::before { content: ""; flex: none; width: 12px; height: 12px; border-radius: 50%; background: var(--c); box-shadow: inset 0 0 0 1px #10273a59; }
+  dl { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px 12px; margin: 8px 0 4px; }
+  dt { color: var(--muted); font-size: 13px; }
+  dd { margin: 0; font-variant-numeric: tabular-nums; }
+  .alerts { display: grid; gap: 8px; margin: 0 0 6px; padding: 0; list-style: none; }
+  .alerts .row { display: flex; justify-content: space-between; gap: 10px; }
+  .alerts small { display: block; }
+  .here { padding: 0 7px; border-radius: 9px; background: var(--ink); color: var(--on-ink); font-size: 12px; font-weight: 600; line-height: 19px; white-space: nowrap; }
+  .week { margin: 0; padding: 0; list-style: none; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .week li { display: grid; grid-template-columns: 44px 30px 30px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding: 5px 0; }
+  .week .icon { width: 30px; height: 30px; }
+  .week small { display: block; }
+  .week li > :last-child { text-align: right; }
+  @media (max-width: 760px) {
+    body { grid: "head" auto "stage" 48dvh "panel" auto "detail" auto / minmax(0, 1fr); }
+    .detail { padding: 14px 16px; background: var(--panel); border-top: 1px solid var(--line); }
+    .list { max-height: none; }
+  }
+</style>
+</head>
+<body>
+  <header>
+    <a class="brand" href="/">微光氣象</a>
+    <nav aria-label="主選單">
+      <a href="/">總覽</a>
+      <a href="/forecast">預報</a>
+      <a href="/here" aria-current="page">定位</a>
+      <a href="/map">觀測</a>
+      <a href="/rain">雨量</a>
+      <a href="/radar">雷達</a>
+      <a href="/lightning">閃電</a>
+      <a href="/uv">紫外線</a>
+      <a href="/warning">特報</a>
+      <a href="/typhoon">颱風</a>
+      <a href="/quake">地震</a>
+      <a href="/tide">潮汐</a>
+      <a href="/sea">海況</a>
+      <a href="/health">健康</a>
+      <a href="/history">歷史</a>
+    </nav>
+    <h1>定位天氣</h1>
+    <div class="state">
+      <p id="status" role="status"></p>
+      <button id="refresh">更新</button>
+    </div>
+  </header>
+
+  <main class="stage">
+    <div id="map"></div>
+    <div class="tools"><button id="reset">重設視角</button></div>
+  </main>
+
+  <section class="detail" id="detail" aria-label="鄉鎮未來 3 天預報" hidden>
+    <div class="detail-head">
+      <h2 id="detail-name"></h2>
+      <div class="keys">
+        <span><i style="--c:var(--falling)"></i>氣溫</span>
+        <span><i class="dash" style="--c:var(--ink)"></i>體感溫度</span>
+        <span><i class="block" style="--c:var(--rising)"></i>降雨機率</span>
+      </div>
+    </div>
+    <h3>溫度 °C</h3>
+    <div class="chart" id="temp-chart"></div>
+    <h3>3 小時降雨機率 %</h3>
+    <div class="chart" id="rain-chart"></div>
+  </section>
+
+  <aside class="panel" aria-label="所在地資訊">
+    <button id="locate">使用目前位置</button>
+    <div class="list">
+      <section><h2 id="place"></h2><small id="hint">點地圖可以改選其他地點</small></section>
+      <section><h2>空氣品質</h2><div id="air"></div></section>
+      <section><h2>附近觀測</h2><div id="observed"></div></section>
+      <section class="local"><h2>警特報</h2><div id="alerts"></div></section>
+      <section class="local"><h2 id="week-name">未來 1 週</h2><div id="week"></div></section>
+    </div>
+  </aside>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+  integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<script type="module">
+  import { el } from '/js/sources/stations.js';
+  import { DAY, clock, dateOf, dayStart, shortDate, shortTime } from '/js/common.js';
+  import { closest, drawChart, onResize } from '/js/ui/chart.js';
+  import { dayName, weatherIcon } from '/js/sources/weather.js';
+  import { fetchAir, fetchAlerts, fetchReport, fetchSun, fetchTown, fetchWeek } from '/js/sources/linked.js';
+  import { createBaseMap, fitHome, flyHome, flyToPoint } from '/js/map/basemap.js';
+
+  const REFRESH_MS = 10 * 60 * 1000;
+  const RANGE = { lon: [117, 123.5], lat: [20, 27] }; // 與 server.mjs 的範圍一致
+  const $ = (id) => document.getElementById(id);
+  function setStatus(text, isError = false) {
+    $('status').textContent = text;
+    $('status').className = isError ? 'error' : '';
+  }
+
+  const inRange = ({ lon, lat }) => lon >= RANGE.lon[0] && lon <= RANGE.lon[1] && lat >= RANGE.lat[0] && lat <= RANGE.lat[1];
+  function readSaved() {
+    try {
+      const saved = JSON.parse(localStorage.getItem('point'));
+      if (saved && inRange(saved)) return saved;
+    } catch { /* 存的內容無法讀取時用預設地點 */ }
+    return { lon: 121.5149, lat: 25.0377 }; // 臺北
+  }
+  let point = readSaved();
+
+  // ---- 地圖 ----
+  const map = createBaseMap('map', '氣象資料');
+  map.attributionControl.addAttribution('空氣品質：<a href="https://airtw.moenv.gov.tw/">環境部</a>');
+  const marker = L.circleMarker([point.lat, point.lon], {
+    radius: 9, weight: 3, color: '#fff', fillColor: '#e5484d', fillOpacity: 1, interactive: false,
+  }).addTo(map);
+  function choose(lon, lat) {
+    const next = { lon: Number(lon.toFixed(4)), lat: Number(lat.toFixed(4)) }; // 約 10 公尺
+    if (!inRange(next)) {
+      setStatus('這個位置不在臺灣附近', true);
+      return false;
+    }
+    point = next;
+    localStorage.setItem('point', JSON.stringify(point));
+    marker.setLatLng([point.lat, point.lon]);
+    load();
+    return true;
+  }
+  map.on('mousedown zoomstart', () => { placed = true; }); // 已經操作過地圖就不再移動
+  map.on('click', ({ latlng }) => choose(latlng.lng, latlng.lat));
+
+  // ---- 側邊資訊 ----
+  const show = (value, unit = '') => (value === null ? '–' : `${value}${unit}`);
+  const facts = (list) => {
+    const box = el('dl', '');
+    box.append(...list.map(([term, value]) => {
+      const item = el('div', '');
+      item.append(el('dt', term), el('dd', value));
+      return item;
+    }));
+    return box;
+  };
+  const light = (text, color) => {
+    const node = el('span', text, 'light');
+    node.style.setProperty('--c', color);
+    return node;
+  };
+
+  function showAir(air) {
+    if (!air) return [el('small', '這個位置附近沒有空氣品質測站')];
+    const lead = el('div', '', 'lead');
+    const value = el('div', show(air.aqi), 'big');
+    value.append(el('small', ' AQI'));
+    lead.append(value);
+    if (air.level) lead.append(light(air.level.name, air.level.bg));
+    return [
+      lead,
+      facts([['PM2.5', show(air.pm25, ' μg/m³')], ['PM10', show(air.pm10, ' μg/m³')], ['臭氧', show(air.o3, ' ppb')]]),
+      el('small', `環境部${air.site}空品站，${shortTime(air.time)}${air.pollutant ? `，主要污染物：${air.pollutant}` : ''}`),
+    ];
+  }
+
+  function showObserved(air, report) {
+    const near = air?.station;
+    const nodes = [];
+    if (near) {
+      const lead = el('div', '', 'lead');
+      const temp = el('div', show(near.temp), 'big');
+      temp.append(el('small', '°C'));
+      lead.append(temp, el('span', near.text ?? ''));
+      nodes.push(lead, facts([['濕度', show(near.humidity, '%')], ['風速', show(near.wind, ' m/s')]]),
+        el('small', `${near.name}測站（${near.county}${near.town}），${shortTime(near.time)}`));
+    }
+    if (report && [report.visibility, report.uv, report.pressure].some((value) => value !== null)) { // 有些測站沒有這三項
+      nodes.push(facts([['能見度', show(report.visibility, ' 公里')], ['紫外線', show(report.uv)], ['氣壓', show(report.pressure, ' hPa')]]),
+        el('small', `${report.name}測站（${report.county}${report.town}），${shortTime(report.time)}`));
+    }
+    return nodes.length ? nodes : [el('small', '這個位置附近沒有測站')];
+  }
+
+  function showAlerts(alerts, place) {
+    const note = el('small', '這裡只有降雨、低溫、高溫與颱風。強風、濃霧請看');
+    const link = el('a', '所有特報');
+    link.href = '/warning';
+    note.append(link);
+    if (!alerts.length) return [el('p', `${place.county}目前沒有這幾類警特報`), note];
+    const list = el('ul', '', 'alerts');
+    list.append(...alerts.map((w) => {
+      const item = el('li', '');
+      const row = el('div', '', 'row');
+      row.append(light(w.light ? `${w.name}（${w.light}）` : w.name, w.display.color));
+      if (place.town && w.areas.some((name) => name === place.county || name.startsWith(place.county + place.town))) {
+        row.append(el('span', '影響所在鄉鎮', 'here'));
+      }
+      const towns = w.areas.map((name) => name.slice(place.county.length) || '全縣市');
+      item.append(row, el('small', `${shortTime(w.start)} 至 ${shortTime(w.end)}`), el('small', towns.join('、')));
+      return item;
+    }));
+    return [list, note];
+  }
+
+  function showWeek(week, sun) {
+    if (!week.length) return [el('small', '目前沒有預報資料')];
+    const list = el('ul', '', 'week');
+    list.append(...week.map(({ date, periods }) => {
+      const item = el('li', '');
+      const name = el('div', dayName(date));
+      if (dayName(date) !== shortDate(date)) name.append(el('small', shortDate(date)));
+      const icons = [false, true].map((night) => {
+        const p = periods.find((x) => x.night === night);
+        return p ? weatherIcon(p.text, night) : el('span', '');
+      });
+      const pick = (key) => periods.map((p) => p[key]).filter((v) => v !== null);
+      const text = el('div', periods[0].text);
+      const times = sun?.get(date);
+      if (times) text.append(el('small', `日出 ${times.rise}　日沒 ${times.set}`));
+      const [lows, highs, rains] = ['low', 'high', 'rain'].map(pick);
+      const temp = el('div', lows.length && highs.length ? `${Math.min(...lows)}–${Math.max(...highs)}°` : '–');
+      if (rains.length) temp.append(el('small', `雨 ${Math.max(...rains)}%`)); // 較遠的日期沒有降雨機率
+      item.append(name, ...icons, text, temp);
+      return item;
+    }));
+    return [list];
+  }
+
+  // ---- 未來 3 天 ----
+  let town;
+  function ticksOf(start, end) {
+    const ticks = [];
+    for (let day = dayStart(dateOf(start)); day <= end; day += DAY) {
+      if (day >= start) ticks.push([day, shortDate(dateOf(day))]);
+      if (day + DAY / 2 >= start && day + DAY / 2 <= end) ticks.push([day + DAY / 2, '12 時']);
+    }
+    return ticks;
+  }
+  function drawForecast() {
+    if (!town?.hours.length) return;
+    const { hours, rains } = town;
+    const start = hours[0].time;
+    const end = Math.max(hours.at(-1).time, rains.at(-1)?.end ?? 0);
+    const common = { start, end, now: Date.now(), ticks: ticksOf(start, end) };
+    drawChart($('temp-chart'), {
+      ...common, label: `${town.town}未來 3 天的氣溫與體感溫度`,
+      lines: [
+        { color: 'var(--ink)', dashed: true, points: hours.map((h) => [h.time, h.feel]) },
+        { color: 'var(--falling)', points: hours.map((h) => [h.time, h.temp]) },
+      ],
+      read(x) {
+        const h = closest(hours, x, (item) => item.time);
+        return { x: h.time, text: `${shortTime(h.time)}　${show(h.temp, '°')}　體感 ${show(h.feel, '°')}　${h.text}` };
+      },
+    });
+    drawChart($('rain-chart'), {
+      ...common, range: [0, 100], label: `${town.town}未來 3 天每 3 小時的降雨機率`,
+      bars: rains.map((r) => ({ from: r.time, to: r.end, value: r.value, color: 'var(--rising)' })),
+      read(x) {
+        const r = rains.find((item) => x >= item.time && x < item.end);
+        return r && { x: (r.time + r.end) / 2, text: `${shortTime(r.time)} 至 ${clock(r.end)}　降雨機率 ${show(r.value, '%')}` };
+      },
+    });
+  }
+
+  // ---- 更新 ----
+  let request = 0;
+  let placed = false;
+  // 警特報與 1 週預報要先知道縣市，查不到位置時不顯示
+  const showLocal = (visible) => { for (const node of document.querySelectorAll('.local')) node.hidden = !visible; };
+  async function load() {
+    const mine = ++request; // 載入途中又選了別的地點時，舊的結果不再顯示
+    const current = () => mine === request;
+    let errors = 0;
+    // 各區塊分開載入，一項失敗不影響其他項目
+    async function fill(id, job) {
+      $(id).replaceChildren(el('small', '載入中'));
+      let nodes;
+      try {
+        nodes = await job;
+      } catch (err) {
+        errors++;
+        nodes = [el('p', err.message, 'error')];
+      }
+      if (current()) $(id).replaceChildren(...nodes);
+    }
+    $('refresh').disabled = true;
+    setStatus('更新中…');
+    $('place').textContent = '查詢位置中';
+    $('hint').textContent = '點地圖可以改選其他地點';
+    $('week-name').textContent = '未來 1 週';
+    showLocal(true);
+
+    const air = fetchAir(point);
+    const report = fetchReport(point);
+    const place = (async () => {
+      const found = await fetchTown(point);
+      if (found) return found;
+      // 部分離島查不到行政區，改用附近測站的縣市
+      const near = (await report.catch(() => null)) ?? (await air.catch(() => null))?.station;
+      if (!near) throw new Error('這個位置沒有資料，請選擇臺灣陸地上的地點');
+      return { county: near.county, town: null, near: near.name, hours: [], rains: [] };
+    })();
+    const named = place.then((found) => {
+      if (!current()) return;
+      town = found;
+      $('place').textContent = found.town ? `${found.county}${found.town}${found.village ?? ''}` : `${found.county}，${found.near}測站附近`;
+      if (!found.town) $('hint').textContent = '查不到這個位置的鄉鎮，沒有 3 天預報。點地圖可以改選其他地點';
+      $('week-name').textContent = `${found.county}未來 1 週`;
+      $('detail-name').textContent = found.town ? `${found.town}未來 3 天` : '';
+      $('detail').hidden = !found.hours.length;
+      if (!placed) fitHome(map); // 圖表會蓋住地圖下方，第一次出現時重新置中
+      placed = true;
+      drawForecast();
+    }).catch((err) => {
+      if (!current()) return;
+      town = undefined;
+      $('place').textContent = '無法取得這個位置的資料';
+      $('hint').textContent = err.message;
+      $('detail').hidden = true;
+      showLocal(false);
+    });
+
+    await Promise.all([
+      named,
+      fill('air', air.then(showAir)),
+      // 兩個測站來源有一個成功就顯示
+      fill('observed', Promise.allSettled([air, report]).then(([a, r]) => {
+        if (a.status === 'rejected' && r.status === 'rejected') throw r.reason;
+        const nodes = showObserved(a.value, r.value);
+        const broken = [a, r].find((result) => result.status === 'rejected');
+        if (broken) {
+          errors++;
+          nodes.push(el('p', `部分觀測載入失敗：${broken.reason.message}`, 'error'));
+        }
+        return nodes;
+      })),
+      fill('alerts', place.then(async (found) => showAlerts(await fetchAlerts(found.county), found))),
+      fill('week', place.then(async ({ county }) => {
+        const sun = fetchSun(county).catch((err) => console.warn(`日出日沒載入失敗：${err.message}`));
+        return showWeek(await fetchWeek(county), await sun);
+      })),
+    ]);
+    if (!current()) return;
+    setStatus(!town ? '無法取得這個位置的資料' : errors ? '部分資料載入失敗' : `更新於 ${clock(Date.now())}`, errors > 0);
+    $('refresh').disabled = false;
+  }
+
+  $('locate').addEventListener('click', () => {
+    if (!navigator.geolocation) return setStatus('這個瀏覽器不支援定位', true);
+    $('locate').disabled = true;
+    setStatus('定位中…');
+    // 有些瀏覽器抓不到位置時不會回報，超過時間就恢復按鈕；之後才收到的位置不再採用
+    let done = false;
+    const finish = () => {
+      if (done) return false;
+      done = true;
+      clearTimeout(timer);
+      $('locate').disabled = false;
+      return true;
+    };
+    const timer = setTimeout(() => { if (finish()) setStatus('定位逾時，請再試一次或直接點地圖選擇', true); }, 20_000);
+    navigator.geolocation.getCurrentPosition(({ coords }) => {
+      if (!finish()) return;
+      if (choose(coords.longitude, coords.latitude)) flyToPoint(map, [point.lat, point.lon]);
+    }, (err) => {
+      if (!finish()) return;
+      setStatus(err.code === err.PERMISSION_DENIED ? '沒有定位權限，可以直接點地圖選擇' : '無法取得目前位置', true);
+    }, { timeout: 15000, maximumAge: 60000 });
+  });
+  $('reset').addEventListener('click', () => flyHome(map));
+  $('refresh').addEventListener('click', load);
+  new ResizeObserver(() => map.invalidateSize()).observe($('map'));
+  onResize($('temp-chart'), drawForecast);
+  setInterval(load, REFRESH_MS);
+  load();
+</script>
+</body>
+</html>
