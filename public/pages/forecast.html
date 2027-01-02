@@ -11,6 +11,7 @@
 <script type="module" src="/js/ui/notify.js"></script>
 <script type="module" src="/js/ui/sprite.js"></script>
 <script type="module" src="/js/ui/about.js"></script>
+<script type="module" src="/js/ui/toolbar.js"></script>
 <link rel="stylesheet" href="/css/page.css">
 <style>
   header { column-gap: 18px; }
@@ -51,14 +52,14 @@
   .days .plain { font-size: 14px; }
   .days .plain small { display: block; }
   @media (max-width: 1000px) { .now, .hourly { grid-column: 1 / -1; } }
-  @media (max-width: 760px) {
+  @media (max-width: 900px) {
     .days li { grid-template-columns: 1fr 1fr; gap: 4px 12px; padding: 12px 0; }
     .days .date, .days .span { grid-column: 1 / -1; }
   }
 </style>
 </head>
 <body>
-  <header class="glass">
+  <header class="glass wide">
     <div class="title">
       <a class="brand" href="/">微光氣象</a>
       <h1>鄉鎮天氣預報</h1>
@@ -83,8 +84,8 @@
     <div class="tabs" role="navigation" aria-label="預報範圍"><a href="/forecast" aria-current="page">鄉鎮</a><a href="/outlook">全台</a></div>
     <div class="state">
       <p id="status" role="status"></p>
-      <label>縣市 <select id="county"></select></label>
-      <label>鄉鎮 <select id="town"></select></label>
+      <label><span>縣市</span> <select id="county"></select></label>
+      <label><span>鄉鎮</span> <select id="town"></select></label>
       <button id="refresh">更新</button>
     </div>
   </header>

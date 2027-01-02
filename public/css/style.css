@@ -660,6 +660,86 @@ nav a[aria-current]::after {
   background: repeating-linear-gradient(90deg, var(--c) 0 5px, transparent 5px 8px);
 }
 
+/* 卡片式頁面的頁首（toolbar.js）：寬螢幕一行，選單標籤與更新時間只留給螢幕閱讀器 */
+@media (min-width: 1161px) {
+  header.glass:not(.wide) :is(.state label span, #status:not(.error)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* 預報頁多了分頁切換與鄉鎮選單，需要較寬的畫面 */
+@media (min-width: 1261px) {
+  header.wide :is(.state label span, #status:not(.error)) {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+}
+
+/* 放不下時分成兩行：第二行更新時間靠左，選單與按鈕靠右 */
+@media (min-width: 761px) and (max-width: 1160px) {
+  header.glass:not(.wide) .state {
+    flex: 1 1 100%;
+  }
+
+  header.glass:not(.wide) #status {
+    margin-right: auto;
+  }
+}
+
+@media (min-width: 761px) and (max-width: 1260px) {
+  header.wide nav {
+    flex: 1 1 calc(100% - 180px);
+  }
+
+  header.wide .state {
+    flex: 1;
+  }
+
+  header.wide #status {
+    margin-right: auto;
+  }
+}
+
+#more {
+  padding: 0 11px;
+  font-weight: 600;
+}
+
+#more-menu {
+  position: fixed;
+  inset: auto;
+  width: 120px;
+  margin: 0;
+  padding: 6px;
+  color: var(--ink);
+}
+
+#more-menu button {
+  display: block;
+  width: 100%;
+  margin: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+
+#more-menu button:hover {
+  background: var(--hover);
+}
+
+#more-menu:popover-open {
+  animation: rise .2s var(--ease);
+}
+
 /* 佈景主題選單 */
 #themes {
   position: fixed;

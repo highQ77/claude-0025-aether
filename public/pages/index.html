@@ -11,6 +11,7 @@
 <script type="module" src="/js/ui/notify.js"></script>
 <script type="module" src="/js/ui/sprite.js"></script>
 <script type="module" src="/js/ui/about.js"></script>
+<script type="module" src="/js/ui/toolbar.js"></script>
 <style>
   body {
     min-height: 100dvh; display: flex; flex-direction: column; gap: 10px; padding: 10px;
@@ -227,7 +228,7 @@
     </nav>
     <div class="state">
       <p id="status" role="status"></p>
-      <label>縣市 <select id="county"></select></label>
+      <label><span>縣市</span> <select id="county"></select></label>
       <button id="refresh">更新</button>
       <button id="notify" type="button" popovertarget="notify-menu">通知</button>
     </div>

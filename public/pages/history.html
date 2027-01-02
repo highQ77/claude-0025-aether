@@ -11,6 +11,7 @@
 <script type="module" src="/js/ui/notify.js"></script>
 <script type="module" src="/js/ui/sprite.js"></script>
 <script type="module" src="/js/ui/about.js"></script>
+<script type="module" src="/js/ui/toolbar.js"></script>
 <link rel="stylesheet" href="/css/page.css">
 <style>
   .tiles { grid-column: 1 / -1; }
@@ -52,7 +53,7 @@
     </nav>
     <div class="state">
       <p id="status" role="status"></p>
-      <label>測站 <select id="station"></select></label>
+      <label><span>測站</span> <select id="station"></select></label>
       <button id="refresh">更新</button>
     </div>
   </header>
